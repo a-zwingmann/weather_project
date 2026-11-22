@@ -75,3 +75,4 @@ file_path = (
 )
 save_json(raw_data, file_path)
 temperatures = extract_temperatures(raw_data)
+print(temperatures)
