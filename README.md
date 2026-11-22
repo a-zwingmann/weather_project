@@ -50,7 +50,7 @@ The pipeline regularly fetches weather data for a set of locations from a public
 
 ## Status
 
-- [ ] Phase 1 – Extract
+- [x] Phase 1 – Extract
 - [ ] Phase 2 – Transform
 - [ ] Phase 3 – Harden
 - [ ] Phase 4 – Secure
