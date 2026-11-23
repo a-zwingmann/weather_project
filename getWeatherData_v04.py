@@ -17,7 +17,17 @@ BASE_URL = "https://archive-api.open-meteo.com/v1/archive"
 LATITUDE = 48.39
 LONGITUDE = 11.26
 START_DATE = "2026-11-01"
-END_DATE = "2026-11-21"
+END_DATE = "2026-11-22"
+
+STAGE_COLUMNS = [
+    "date",
+    "temperature",
+    "longitude",
+    "latitude",
+    "source",
+    "created_at",
+    "updated_at",
+]
 
 
 def fetch_weather(latitude, longitude, start_date, end_date):
@@ -67,23 +77,39 @@ def extract_temperatures(data):
         A list of dicts, one per day, with the keys "date", "temperature",
         "longitude", "latitude", "source", "created_at" and "updated_at".
     """
-    daily = data["daily"]
-    dates = daily["time"]
-    temperatures = daily["temperature_2m_max"]
-    now = datetime.datetime.now()
-    weather = [
-        {
-            "date": datetime.datetime.strptime(date, "%Y-%m-%d").date(),
-            "temperature": float(temperature),
-            "longitude": LONGITUDE,
-            "latitude": LATITUDE,
-            "source": "meteo",
-            "created_at": now,
-            "updated_at": now,
-        }
-        for date, temperature in zip(dates, temperatures)
-    ]
-    return weather
+    try:
+        daily = data["daily"]
+        pairs = zip(daily["time"], daily["temperature_2m_max"], strict=True)
+        latitude = data["latitude"]
+        longitude = data["longitude"]
+    except KeyError as error:
+        print(f"Missing key in API response: {error}")
+        raise
+
+    now = datetime.datetime.now(datetime.UTC)
+    weather = []
+
+    try:
+        for date, temperature in pairs:
+            if temperature is None:
+                print(f"No temperature for {date}, skipped.")
+                continue
+            record = {
+                "date": datetime.datetime.strptime(date, "%Y-%m-%d").date(),
+                "temperature": temperature,
+                "longitude": longitude,
+                "latitude": latitude,
+                "source": "open-meteo",
+                "created_at": now,
+                "updated_at": now,
+            }
+            weather.append(record)
+
+        return weather
+
+    except ValueError as error:
+        print(f"Inconsistent data: {error}")
+        raise
 
 
 def save_json(data, file_path):
@@ -107,28 +133,27 @@ def save_json(data, file_path):
 def save_csv(data, file_path):
     """Write a list of records to a semicolon-separated CSV file.
 
-    The column names are taken from the keys of the first record.
+    The column names are taken from STAGE_COLUMNS.
 
     Args:
-        data: A non-empty list of dicts with identical keys.
+        data: A list of dicts with identical keys.
         file_path: Path of the target file. An existing file is overwritten.
+
+    Raises:
+        OSError: If the file cannot be written.
+        ValueError: If there is a key that is not in STAGE_COLUMNS
     """
-    with open(file_path, "w", encoding="utf-8", newline="\n") as file:
-        # columns = [
-        #     "date",
-        #     "temperature",
-        #     "longitude",
-        #     "latitude",
-        #     "source",
-        #     "created_at",
-        #     "updated_at",
-        # ]
-        columns = list(data[0].keys())
-        writer = csv.DictWriter(
-            file, fieldnames=columns, delimiter=";", extrasaction="ignore"
-        )
-        writer.writeheader()
-        writer.writerows(data)
+    try:
+        with open(file_path, "w", encoding="utf-8", newline="") as file:
+            writer = csv.DictWriter(file, fieldnames=STAGE_COLUMNS, delimiter=";")
+            writer.writeheader()
+            writer.writerows(data)
+    except OSError as error:
+        print(f"Could not write {file_path}: {error}")
+        raise
+    except ValueError as error:
+        print(f"Inconsistent data: {error}")
+        raise
 
 
 raw_data = fetch_weather(LATITUDE, LONGITUDE, START_DATE, END_DATE)
