@@ -63,3 +63,36 @@ The pipeline regularly fetches weather data for a set of locations from a public
 
 - All code, comments, log messages, documentation and commit messages are written in English
 - Python naming follows snake_case
+
+## Setup
+
+### Prerequisites
+
+- [uv](https://docs.astral.sh/uv/) (Python package and project manager)
+
+Install on Windows:
+
+```powershell
+winget install --id=astral-sh.uv -e
+```
+
+### Install dependencies
+
+```powershell
+uv sync
+```
+
+This creates the virtual environment (`.venv`) and installs all dependencies
+in the exact versions defined in `uv.lock`.
+
+### Run
+
+```powershell
+uv run python <script_name>.py
+```
+
+### Add a new dependency
+
+```powershell
+uv add <package_name>
+```

@@ -6,6 +6,8 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlencode
 
+import polars as pl
+
 SCRIPT_DIR = Path(__file__).parent
 RAW_DIR = SCRIPT_DIR / "data" / "raw"
 RAW_DIR.mkdir(parents=True, exist_ok=True)
@@ -28,6 +30,16 @@ STAGE_COLUMNS = [
     "created_at",
     "updated_at",
 ]
+
+STAGE_SCHEMA = {
+    "date": pl.Date,
+    "temperature": pl.Float64,
+    "longitude": pl.Float64,
+    "latitude": pl.Float64,
+    "source": pl.String,
+    "created_at": pl.Datetime(time_zone="UTC"),
+    "updated_at": pl.Datetime(time_zone="UTC"),
+}
 
 
 def fetch_weather(latitude, longitude, start_date, end_date):
@@ -156,6 +168,24 @@ def save_csv(data, file_path):
         raise
 
 
+def save_parquet(data, file_path):
+    """Write a list of records to a Parquet file.
+
+    Args:
+        data: A list of dicts with identical keys.
+        file_path: Path of the target file. An existing file is overwritten.
+
+    Raises:
+        OSError: If the file cannot be written.
+    """
+    try:
+        weather_table = pl.DataFrame(data, schema=STAGE_SCHEMA)
+        weather_table.write_parquet(file_path)
+    except OSError as error:
+        print(f"Could not write {file_path}: {error}")
+        raise
+
+
 raw_data = fetch_weather(LATITUDE, LONGITUDE, START_DATE, END_DATE)
 
 file_path_raw = (
@@ -169,3 +199,13 @@ file_path_stage = (
     STAGE_DIR / f"weather_{START_DATE.replace('-', '')}_{END_DATE.replace('-', '')}.csv"
 )
 save_csv(weather, file_path_stage)
+
+file_path_parquet = (
+    STAGE_DIR
+    / f"weather_{START_DATE.replace('-', '')}_{END_DATE.replace('-', '')}.parquet"
+)
+
+save_parquet(weather, file_path_parquet)
+
+weather_table = pl.read_parquet(file_path_parquet)
+print(weather_table)
