@@ -1,18 +1,26 @@
 import datetime
 import json
+import logging
+import time
 import urllib.error
 import urllib.request
+from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
 from urllib.parse import urlencode
 
 import polars as pl
 
+MAX_ATTEMPTS = 3
+RETRY_WAIT_SECONDS = 5
+
+logger = logging.getLogger(__name__)
+
 SCRIPT_DIR = Path(__file__).parent
 RAW_DIR = SCRIPT_DIR / "data" / "raw"
-RAW_DIR.mkdir(parents=True, exist_ok=True)
 
 STAGE_DIR = SCRIPT_DIR / "data" / "stage"
-STAGE_DIR.mkdir(parents=True, exist_ok=True)
+
+LOG_DIR = SCRIPT_DIR / "log"
 
 BASE_URL = "https://archive-api.open-meteo.com/v1/archive"
 LATITUDE = 48.39
@@ -29,6 +37,29 @@ STAGE_SCHEMA = {
     "created_at": pl.Datetime(time_zone="UTC"),
     "updated_at": pl.Datetime(time_zone="UTC"),
 }
+
+
+def get_json(url):
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        try:
+            with urllib.request.urlopen(url, timeout=30) as response:
+                return json.load(response)
+        except urllib.error.URLError as error:
+            retryable = (
+                not isinstance(error, urllib.error.HTTPError)
+                or error.code == 429
+                or error.code >= 500
+            )
+            logger.warning("Attempt %s of %s failed: %s", attempt, MAX_ATTEMPTS, error)
+            if not retryable:
+                logger.error("Error is not retryable, giving up.")
+                raise
+            if attempt == MAX_ATTEMPTS:
+                logger.error("All %s attempts failed, giving up.", MAX_ATTEMPTS)
+                raise
+            wait_seconds = RETRY_WAIT_SECONDS * 2 ** (attempt - 1)
+            logger.warning("Retrying in %s seconds.", wait_seconds)
+            time.sleep(wait_seconds)
 
 
 def fetch_weather(latitude, longitude, start_date, end_date):
@@ -56,16 +87,7 @@ def fetch_weather(latitude, longitude, start_date, end_date):
     }
     url = f"{BASE_URL}?{urlencode(params)}"
 
-    try:
-        with urllib.request.urlopen(url, timeout=30) as response:
-            return json.load(response)
-    except urllib.error.HTTPError as error:
-        error_details = json.loads(error.read().decode())
-        print(f"API returned an error: {error.code} {error_details['reason']}")
-        raise
-    except urllib.error.URLError as error:
-        print(f"API not reachable: {error.reason}")
-        raise
+    return get_json(url)
 
 
 def extract_temperatures(data):
@@ -91,7 +113,7 @@ def extract_temperatures(data):
         latitude = data["latitude"]
         longitude = data["longitude"]
     except KeyError as error:
-        print(f"Missing key in API response: {error}")
+        logger.error("Missing key in API response: %s", error)
         raise
 
     now = datetime.datetime.now(datetime.UTC)
@@ -100,7 +122,7 @@ def extract_temperatures(data):
     try:
         for date, temperature in pairs:
             if temperature is None:
-                print(f"No temperature for {date}, skipped.")
+                logger.warning("No temperature for %s, skipped.", date)
                 continue
             record = {
                 "date": datetime.datetime.strptime(date, "%Y-%m-%d").date(),
@@ -115,8 +137,8 @@ def extract_temperatures(data):
 
         return weather
 
-    except ValueError as error:
-        print(f"Inconsistent data: {error}")
+    except ValueError:
+        logger.exception("Inconsistent data")
         raise
 
 
@@ -134,7 +156,7 @@ def save_json(data, file_path):
         with open(file_path, "w", encoding="utf-8") as file:
             json.dump(data, file, indent=2)
     except OSError as error:
-        print(f"Could not write {file_path}: {error}")
+        logger.error("Could not write %s: %s", file_path, error)
         raise
 
 
@@ -177,31 +199,59 @@ def save_parquet(data, file_path):
     """
     try:
         validate_records(data)
-    except ValueError as error:
-        print(f"Validation failed: {error}")
+    except ValueError:
+        logger.exception("Validation failed")
         raise
     try:
         weather_table = pl.DataFrame(data, schema=STAGE_SCHEMA)
         weather_table.write_parquet(file_path)
     except OSError as error:
-        print(f"Could not write {file_path}: {error}")
+        logger.error("Could not write %s: %s", file_path, error)
         raise
     except pl.exceptions.ComputeError as error:
-        print(f"Data does not match STAGE_SCHEMA: {error}")
+        logger.error("Data does not match STAGE_SCHEMA: %s", error)
         raise
 
 
-raw_data = fetch_weather(LATITUDE, LONGITUDE, START_DATE, END_DATE)
+def main():
+    RAW_DIR.mkdir(parents=True, exist_ok=True)
+    STAGE_DIR.mkdir(parents=True, exist_ok=True)
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        handlers=[
+            logging.StreamHandler(),
+            TimedRotatingFileHandler(
+                LOG_DIR / "weather.log",
+                when="midnight",
+                backupCount=30,
+                encoding="utf-8",
+            ),
+        ],
+    )
+    logger.info("========== Pipeline started ==========")
 
-period = f"{START_DATE.replace('-', '')}_{END_DATE.replace('-', '')}"
-file_path_raw = RAW_DIR / f"weather_{period}.json"
-file_path_stage = STAGE_DIR / f"weather_{period}.parquet"
+    try:
+        raw_data = fetch_weather(LATITUDE, LONGITUDE, START_DATE, END_DATE)
 
-save_json(raw_data, file_path_raw)
+        period = f"{START_DATE.replace('-', '')}_{END_DATE.replace('-', '')}"
 
-weather = extract_temperatures(raw_data)
+        file_path_raw = RAW_DIR / f"weather_{period}.json"
+        file_path_stage = STAGE_DIR / f"weather_{period}.parquet"
 
-save_parquet(weather, file_path_stage)
+        save_json(raw_data, file_path_raw)
 
-weather_table = pl.read_parquet(file_path_stage)
-print(weather_table)
+        weather = extract_temperatures(raw_data)
+        logger.info("Extracted %s records", len(weather))
+
+        save_parquet(weather, file_path_stage)
+
+    except Exception:
+        logger.error("Pipeline failed")
+        raise
+    logger.info("Pipeline finished")
+
+
+if __name__ == "__main__":
+    main()
