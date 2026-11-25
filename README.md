@@ -52,7 +52,7 @@ The pipeline regularly fetches weather data for a set of locations from a public
 
 - [x] Phase 1 – Extract
 - [x] Phase 2 – Transform
-- [ ] Phase 3 – Harden
+- [x] Phase 3 – Harden
 - [ ] Phase 4 – Secure
 - [ ] Phase 5 – Move to the cloud
 - [ ] Phase 6 – Automate

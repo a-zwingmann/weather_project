@@ -1,0 +1,81 @@
+2026-11-24 08:57:52,040 INFO __main__: Pipeline started
+2026-11-24 08:57:52,260 INFO __main__: Pipeline ended
+2026-11-24 09:03:25,312 INFO __main__: Pipeline started
+2026-11-24 09:03:25,505 INFO __main__: Fetched 23 days
+2026-11-24 09:03:25,546 INFO __main__: Pipeline ended
+2026-11-24 09:10:25,052 INFO __main__: Pipeline started
+2026-11-24 09:10:25,252 INFO __main__: Fetched 23 days
+2026-11-24 09:10:25,292 INFO __main__: Pipeline ended
+2026-11-24 09:13:32,967 INFO __main__: Pipeline started
+2026-11-24 09:13:33,234 INFO __main__: Fetched 23 days
+2026-11-24 09:13:33,237 ERROR __main__: Validation failed: Columns do not match STAGE_SCHEMA: {'temperature'}
+2026-11-24 09:14:41,336 INFO __main__: Pipeline started
+2026-11-24 09:14:41,606 INFO __main__: Fetched 23 days
+2026-11-24 09:14:41,609 ERROR __main__: Validation failed
+Traceback (most recent call last):
+  File "C:\Users\annem\git_repo\weather_project\getWeatherData_v04.py", line 189, in save_parquet
+    validate_records(data)
+    ~~~~~~~~~~~~~~~~^^^^^^
+  File "C:\Users\annem\git_repo\weather_project\getWeatherData_v04.py", line 167, in validate_records
+    raise ValueError(
+        f"Columns do not match STAGE_SCHEMA: {set(record) ^ expected_columns}"
+    )
+ValueError: Columns do not match STAGE_SCHEMA: {'temperature'}
+2026-11-24 09:17:24,653 INFO __main__: Pipeline started
+2026-11-24 09:17:24,856 INFO __main__: Fetched 23 days
+2026-11-24 09:17:24,934 INFO __main__: Pipeline ended
+2026-11-24 10:02:47,978 INFO __main__: Pipeline started
+2026-11-24 10:02:48,196 INFO __main__: Extracted 23 records
+2026-11-24 10:02:48,212 INFO __main__: Pipeline finished
+2026-11-24 10:12:44,285 INFO __main__: ========== Pipeline started ==========
+2026-11-24 10:12:44,591 ERROR __main__: Pipeline failed
+2026-11-24 10:13:51,098 INFO __main__: ========== Pipeline started ==========
+2026-11-24 10:13:51,289 INFO __main__: Extracted 23 records
+2026-11-24 10:13:51,304 INFO __main__: Pipeline finished
+2026-11-24 10:21:28,238 INFO __main__: ========== Pipeline started ==========
+2026-11-24 10:21:28,494 INFO __main__: Extracted 23 records
+2026-11-24 10:21:28,524 INFO __main__: Pipeline finished
+2026-11-24 10:21:59,054 INFO __main__: ========== Pipeline started ==========
+2026-11-24 10:21:59,235 ERROR __main__: Pipeline failed
+2026-11-24 10:27:38,507 INFO __main__: ========== Pipeline started ==========
+2026-11-24 10:27:38,572 ERROR __main__: Pipeline failed
+2026-11-24 10:30:28,966 INFO __main__: ========== Pipeline started ==========
+2026-11-24 10:30:29,033 INFO __main__: Attempt 1 of 3 failed
+2026-11-24 10:30:29,034 INFO __main__: Wait for 5 secondes
+2026-11-24 10:30:34,037 INFO __main__: Attempt 2 of 3 failed
+2026-11-24 10:30:34,038 INFO __main__: Wait for 10 secondes
+2026-11-24 10:30:44,042 INFO __main__: Attempt 3 of 3 failed
+2026-11-24 10:30:44,043 INFO __main__: Wait for 20 secondes
+2026-11-24 10:31:04,049 ERROR __main__: Pipeline failed
+2026-11-24 10:32:38,509 INFO __main__: ========== Pipeline started ==========
+2026-11-24 10:32:38,688 INFO __main__: Attempt 1 of 3 failed
+2026-11-24 10:32:38,689 INFO __main__: Wait for 5 secondes
+2026-11-24 10:32:43,694 INFO __main__: Attempt 2 of 3 failed
+2026-11-24 10:32:43,695 INFO __main__: Wait for 10 secondes
+2026-11-24 10:32:53,699 INFO __main__: Attempt 3 of 3 failed
+2026-11-24 10:32:53,700 INFO __main__: Wait for 20 secondes
+2026-11-24 10:33:13,706 ERROR __main__: Pipeline failed
+2026-11-24 10:37:59,937 INFO __main__: ========== Pipeline started ==========
+2026-11-24 10:38:00,173 INFO __main__: Extracted 23 records
+2026-11-24 10:38:00,204 INFO __main__: Pipeline finished
+2026-11-24 10:50:28,857 INFO __main__: ========== Pipeline started ==========
+2026-11-24 10:50:29,083 INFO __main__: Extracted 23 records
+2026-11-24 10:50:29,100 INFO __main__: Pipeline finished
+2026-11-24 10:51:35,137 INFO __main__: ========== Pipeline started ==========
+2026-11-24 10:51:35,206 WARNING __main__: Attempt 1 of 3 failed: <urlopen error [Errno 11001] getaddrinfo failed>.
+2026-11-24 10:51:35,206 WARNING __main__: Retrying in 5 seconds.
+2026-11-24 10:51:40,211 WARNING __main__: Attempt 2 of 3 failed: <urlopen error [Errno 11001] getaddrinfo failed>.
+2026-11-24 10:51:40,212 WARNING __main__: Retrying in 10 seconds.
+2026-11-24 10:51:50,216 ERROR __main__: Request failed: <urlopen error [Errno 11001] getaddrinfo failed>
+2026-11-24 10:51:50,220 ERROR __main__: Pipeline failed
+2026-11-24 10:57:15,476 INFO __main__: ========== Pipeline started ==========
+2026-11-24 10:57:15,708 INFO __main__: Extracted 23 records
+2026-11-24 10:57:15,725 INFO __main__: Pipeline finished
+2026-11-24 10:57:32,037 INFO __main__: ========== Pipeline started ==========
+2026-11-24 10:57:32,095 WARNING __main__: Attempt 1 of 3 failed: <urlopen error [Errno 11001] getaddrinfo failed>
+2026-11-24 10:57:32,096 WARNING __main__: Retrying in 5 seconds.
+2026-11-24 10:57:37,101 WARNING __main__: Attempt 2 of 3 failed: <urlopen error [Errno 11001] getaddrinfo failed>
+2026-11-24 10:57:37,102 WARNING __main__: Retrying in 10 seconds.
+2026-11-24 10:57:47,106 WARNING __main__: Attempt 3 of 3 failed: <urlopen error [Errno 11001] getaddrinfo failed>
+2026-11-24 10:57:47,107 ERROR __main__: All 3 attempts failed, giving up.
+2026-11-24 10:57:47,110 ERROR __main__: Pipeline failed

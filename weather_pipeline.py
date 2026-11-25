@@ -17,16 +17,15 @@ logger = logging.getLogger(__name__)
 
 SCRIPT_DIR = Path(__file__).parent
 RAW_DIR = SCRIPT_DIR / "data" / "raw"
-
 STAGE_DIR = SCRIPT_DIR / "data" / "stage"
-
+TARGET_DIR = SCRIPT_DIR / "data" / "target"
 LOG_DIR = SCRIPT_DIR / "log"
 
 BASE_URL = "https://archive-api.open-meteo.com/v1/archive"
 LATITUDE = 48.39
 LONGITUDE = 11.26
-START_DATE = "2026-11-01"
-END_DATE = "2026-11-23"
+INITIAL_START_DATE = datetime.date(2026, 11, 1)
+LOOKBACK_DAYS = 3
 
 STAGE_SCHEMA = {
     "date": pl.Date,
@@ -39,7 +38,61 @@ STAGE_SCHEMA = {
 }
 
 
+def get_watermark(file_path):
+    """Return the watermark: the latest date stored in a Parquet file.
+
+    The watermark is used to decide from which date on new data has to be
+    loaded. Only the "date" column is read, so the whole file does not have
+    to be loaded into memory.
+
+    Args:
+        file_path: Path of the Parquet file as a pathlib.Path. The file must
+            have a "date" column.
+
+    Returns:
+        The maximum value of the "date" column as a datetime.date. None if
+        the file does not exist yet or has no rows, which means that no data
+        has been loaded so far.
+
+    Raises:
+        pl.exceptions.ColumnNotFoundError: If the file has no "date" column.
+    """
+    try:
+        if file_path.exists():
+            max_date = (
+                pl.scan_parquet(file_path).select(pl.col("date").max()).collect().item()
+            )
+
+            return max_date
+        else:
+            return None
+    except pl.exceptions.ColumnNotFoundError as error:
+        logger.error("File has no 'date' column: %s", error)
+        raise
+
+
 def get_json(url):
+    """Send a GET request to a URL and return the parsed JSON response.
+
+    Failed requests are retried up to MAX_ATTEMPTS times. The wait time
+    before each retry starts at RETRY_WAIT_SECONDS and doubles every time.
+    Only errors that may be temporary are retried: network errors,
+    HTTP 429 (Too Many Requests) and HTTP 5xx server errors. All other
+    HTTP errors are raised immediately.
+
+    Args:
+        url: The full URL to request, including the query string.
+
+    Returns:
+        The parsed JSON response.
+
+    Raises:
+        urllib.error.HTTPError: If the server returns an error status that
+            is not retryable, or a retryable one on the last attempt.
+        urllib.error.URLError: If the server cannot be reached on the last
+            attempt.
+        json.JSONDecodeError: If the response is not valid JSON.
+    """
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
             with urllib.request.urlopen(url, timeout=30) as response:
@@ -68,15 +121,18 @@ def fetch_weather(latitude, longitude, start_date, end_date):
     Args:
         latitude: Latitude of the location in decimal degrees.
         longitude: Longitude of the location in decimal degrees.
-        start_date: First day of the period, formatted as "YYYY-MM-DD".
-        end_date: Last day of the period, formatted as "YYYY-MM-DD".
+        start_date: First day of the period as a datetime.date.
+        end_date: Last day of the period as a datetime.date (inclusive).
 
     Returns:
         The parsed JSON response of the API as a dict.
 
     Raises:
-        urllib.error.HTTPError: If the API returns an HTTP error status.
-        urllib.error.URLError: If the API cannot be reached.
+        urllib.error.HTTPError: If the API returns an HTTP error status
+            (see get_json() for which errors are retried).
+        urllib.error.URLError: If the API cannot be reached after all
+            retries.
+        json.JSONDecodeError: If the response is not valid JSON.
     """
     params = {
         "latitude": latitude,
@@ -213,10 +269,87 @@ def save_parquet(data, file_path):
         raise
 
 
+def upsert_target(stage_file, target_file):
+    """Merge the records of a stage file into the target file.
+
+    The key is the "date" column. If the target file does not exist yet,
+    the stage file is copied to it unchanged. Otherwise:
+
+    - New dates are added.
+    - Existing dates are replaced by the stage record, but keep their
+      original "created_at".
+    - "updated_at" is only changed if the temperature has changed.
+      Otherwise the existing "updated_at" is kept.
+
+    The result is sorted by date and overwrites the target file.
+
+    Args:
+        stage_file: Path of the Parquet file with the new records.
+        target_file: Path of the Parquet file to update. It is created if
+            it does not exist.
+
+    Raises:
+        OSError: If the stage file or the target file cannot be read or
+            written, for example because the stage file does not exist.
+        pl.exceptions.PolarsError: If the files cannot be merged, for
+            example because a column is missing (ColumnNotFoundError) or
+            has a different data type in the two files (SchemaError,
+            InvalidOperationError).
+    """
+    try:
+        new = pl.read_parquet(stage_file)
+
+        if not target_file.exists():
+            new.write_parquet(target_file)
+            return
+
+        existing = pl.read_parquet(target_file)
+
+        existing_values = existing.select(
+            "date",
+            pl.col("temperature").alias("exist_temperature"),
+            pl.col("created_at").alias("exist_created_at"),
+            pl.col("updated_at").alias("exist_updated_at"),
+        )
+
+        new = (
+            new.join(existing_values, on="date", how="left")
+            .with_columns(
+                pl.coalesce("exist_created_at", "created_at").alias("created_at"),
+                pl.when(pl.col("exist_temperature") == pl.col("temperature"))
+                .then(pl.col("exist_updated_at"))
+                .otherwise(pl.col("updated_at"))
+                .alias("updated_at"),
+            )
+            .drop("exist_temperature", "exist_created_at", "exist_updated_at")
+        )
+
+        target = (
+            pl.concat([existing, new]).unique(subset="date", keep="last").sort("date")
+        )
+        target.write_parquet(target_file)
+    except OSError as error:
+        logger.error(
+            "Could not read/write %s or %s: %s", stage_file, target_file, error
+        )
+        raise
+    except pl.exceptions.PolarsError as error:
+        logger.error(
+            "Could not merge stage file %s into target file %s. Both files "
+            "must have the same columns with matching data types: %s",
+            stage_file,
+            target_file,
+            error,
+        )
+        raise
+
+
 def main():
     RAW_DIR.mkdir(parents=True, exist_ok=True)
     STAGE_DIR.mkdir(parents=True, exist_ok=True)
     LOG_DIR.mkdir(parents=True, exist_ok=True)
+    TARGET_DIR.mkdir(parents=True, exist_ok=True)
+
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
@@ -230,12 +363,23 @@ def main():
             ),
         ],
     )
+
     logger.info("========== Pipeline started ==========")
 
     try:
-        raw_data = fetch_weather(LATITUDE, LONGITUDE, START_DATE, END_DATE)
+        file_path_target = TARGET_DIR / "weather.parquet"
 
-        period = f"{START_DATE.replace('-', '')}_{END_DATE.replace('-', '')}"
+        watermark = get_watermark(file_path_target)
+        end_date = datetime.date.today() - datetime.timedelta(days=1)
+
+        if watermark is not None:
+            start_date = watermark - datetime.timedelta(days=LOOKBACK_DAYS)
+        else:
+            start_date = INITIAL_START_DATE
+
+        raw_data = fetch_weather(LATITUDE, LONGITUDE, start_date, end_date)
+
+        period = f"{start_date.strftime('%Y%m%d')}_{end_date.strftime('%Y%m%d')}"
 
         file_path_raw = RAW_DIR / f"weather_{period}.json"
         file_path_stage = STAGE_DIR / f"weather_{period}.parquet"
@@ -246,6 +390,8 @@ def main():
         logger.info("Extracted %s records", len(weather))
 
         save_parquet(weather, file_path_stage)
+
+        upsert_target(file_path_stage, file_path_target)
 
     except Exception:
         logger.error("Pipeline failed")
