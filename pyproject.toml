@@ -5,3 +5,15 @@ requires-python = ">=3.14"
 dependencies = [
     "polars>=2.1.0",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "B", "G"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
