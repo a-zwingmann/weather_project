@@ -71,6 +71,41 @@ def get_watermark(file_path):
         raise
 
 
+def calculate_load_period(watermark, today, lookback_days):
+    """Calculate the date range for the next incremental load.
+
+    The period always ends yesterday, because today's data is not complete
+    yet. If a watermark exists, the period starts lookback_days before it,
+    so recent days are loaded again in case their data was corrected.
+    Without a watermark (first run), the period starts at
+    INITIAL_START_DATE.
+
+    Args:
+        watermark: The last loaded date as a datetime.date, or None if
+            nothing has been loaded yet.
+        today: The current date as a datetime.date.
+        lookback_days: The number of days before the watermark to load
+            again.
+
+    Returns:
+        A dict with the keys "start_date" and "end_date", both
+        datetime.date values.
+
+    Raises:
+        ValueError: If the calculated start_date is after end_date.
+    """
+    end_date = today - datetime.timedelta(days=1)
+    if watermark is not None:
+        start_date = watermark - datetime.timedelta(days=lookback_days)
+    else:
+        start_date = INITIAL_START_DATE
+
+    if start_date > end_date:
+        raise ValueError(f"start_date {start_date} is after end_date {end_date}")
+
+    return {"start_date": start_date, "end_date": end_date}
+
+
 def get_json(url):
     """Send a GET request to a URL and return the parsed JSON response.
 
@@ -370,12 +405,9 @@ def main():
         file_path_target = TARGET_DIR / "weather.parquet"
 
         watermark = get_watermark(file_path_target)
-        end_date = datetime.date.today() - datetime.timedelta(days=1)
-
-        if watermark is not None:
-            start_date = watermark - datetime.timedelta(days=LOOKBACK_DAYS)
-        else:
-            start_date = INITIAL_START_DATE
+        period = calculate_load_period(watermark, datetime.date.today(), LOOKBACK_DAYS)
+        end_date = period["end_date"]
+        start_date = period["start_date"]
 
         raw_data = fetch_weather(LATITUDE, LONGITUDE, start_date, end_date)
 
@@ -392,6 +424,8 @@ def main():
         save_parquet(weather, file_path_stage)
 
         upsert_target(file_path_stage, file_path_target)
+
+        print(pl.read_parquet(file_path_target))
 
     except Exception:
         logger.error("Pipeline failed")

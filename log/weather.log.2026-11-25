@@ -1,0 +1,189 @@
+2026-11-25 09:36:32,277 INFO __main__: ========== Pipeline started ==========
+2026-11-25 09:36:32,560 INFO __main__: Extracted 24 records
+2026-11-25 09:36:32,758 ERROR __main__: Validation failed
+Traceback (most recent call last):
+  File "C:\Users\annem\git_repo\weather_project\weather_pipeline.py", line 234, in save_parquet
+    validate_records(data)
+    ~~~~~~~~~~~~~~~~^^^^^^
+  File "C:\Users\annem\git_repo\weather_project\weather_pipeline.py", line 212, in validate_records
+    raise ValueError(
+        f"Columns do not match STAGE_SCHEMA: {set(record) ^ expected_columns}"
+    )
+ValueError: Columns do not match STAGE_SCHEMA: {'created_at', datetime.date(2026, 11, 23), datetime.date(2026, 11, 3), datetime.date(2026, 11, 18), datetime.date(2026, 11, 7), 'updated_at', datetime.date(2026, 11, 8), datetime.date(2026, 11, 9), datetime.date(2026, 11, 10), datetime.date(2026, 11, 12), 'temperature', datetime.date(2026, 11, 24), datetime.date(2026, 11, 6), datetime.date(2026, 11, 11), datetime.date(2026, 11, 1), datetime.date(2026, 11, 14), datetime.date(2026, 11, 16), 'date', datetime.date(2026, 11, 2), datetime.date(2026, 11, 4), datetime.date(2026, 11, 17), datetime.date(2026, 11, 19), datetime.date(2026, 11, 22), 'longitude', 'source', datetime.date(2026, 11, 5), datetime.date(2026, 11, 15), 'latitude', datetime.date(2026, 11, 13), datetime.date(2026, 11, 20), datetime.date(2026, 11, 21)}
+2026-11-25 09:36:32,760 ERROR __main__: Pipeline failed
+2026-11-25 09:37:59,567 INFO __main__: ========== Pipeline started ==========
+2026-11-25 09:37:59,763 INFO __main__: Extracted 24 records
+2026-11-25 09:37:59,812 INFO __main__: Pipeline finished
+2026-11-25 09:38:14,249 INFO __main__: ========== Pipeline started ==========
+2026-11-25 09:38:14,446 INFO __main__: Extracted 24 records
+2026-11-25 09:38:14,564 INFO __main__: Pipeline finished
+2026-11-25 09:38:37,836 INFO __main__: ========== Pipeline started ==========
+2026-11-25 09:38:37,986 INFO __main__: Extracted 24 records
+2026-11-25 09:38:38,070 INFO __main__: Pipeline finished
+2026-11-25 09:39:11,198 INFO __main__: ========== Pipeline started ==========
+2026-11-25 09:39:11,355 INFO __main__: Extracted 24 records
+2026-11-25 09:39:11,392 INFO __main__: Pipeline finished
+2026-11-25 09:39:33,094 INFO __main__: ========== Pipeline started ==========
+2026-11-25 09:39:33,275 INFO __main__: Extracted 24 records
+2026-11-25 09:39:33,331 INFO __main__: Pipeline finished
+2026-11-25 09:40:16,048 INFO __main__: ========== Pipeline started ==========
+2026-11-25 09:40:16,208 INFO __main__: Extracted 24 records
+2026-11-25 09:40:16,237 INFO __main__: Pipeline finished
+2026-11-25 09:41:53,960 INFO __main__: ========== Pipeline started ==========
+2026-11-25 09:41:54,125 INFO __main__: Extracted 24 records
+2026-11-25 09:41:54,154 INFO __main__: Pipeline finished
+2026-11-25 09:42:26,103 INFO __main__: ========== Pipeline started ==========
+2026-11-25 09:42:26,262 INFO __main__: Extracted 24 records
+2026-11-25 09:42:26,320 ERROR __main__: Pipeline failed
+2026-11-25 14:13:46,173 INFO __main__: ========== Pipeline started ==========
+2026-11-25 14:13:46,437 INFO __main__: Extracted 24 records
+2026-11-25 14:13:46,575 ERROR __main__: Pipeline failed
+2026-11-25 14:14:07,672 INFO __main__: ========== Pipeline started ==========
+2026-11-25 14:14:07,848 INFO __main__: Extracted 24 records
+2026-11-25 14:14:07,885 INFO __main__: Pipeline finished
+2026-11-25 14:15:10,073 INFO __main__: ========== Pipeline started ==========
+2026-11-25 14:15:10,256 INFO __main__: Extracted 24 records
+2026-11-25 14:15:10,311 INFO __main__: Pipeline finished
+2026-11-25 14:16:30,017 INFO __main__: ========== Pipeline started ==========
+2026-11-25 14:16:30,163 INFO __main__: Extracted 24 records
+2026-11-25 14:16:30,204 INFO __main__: Pipeline finished
+2026-11-25 14:17:54,251 INFO __main__: ========== Pipeline started ==========
+2026-11-25 14:17:54,385 INFO __main__: Extracted 24 records
+2026-11-25 14:17:54,402 INFO __main__: Pipeline finished
+2026-11-25 14:20:34,745 INFO __main__: ========== Pipeline started ==========
+2026-11-25 14:20:34,897 INFO __main__: Extracted 24 records
+2026-11-25 14:20:34,927 INFO __main__: Pipeline finished
+2026-11-25 14:27:31,566 INFO __main__: ========== Pipeline started ==========
+2026-11-25 14:27:31,774 INFO __main__: Extracted 24 records
+2026-11-25 14:27:31,822 ERROR __main__: Pipeline failed
+2026-11-25 14:28:18,101 INFO __main__: ========== Pipeline started ==========
+2026-11-25 14:28:18,262 INFO __main__: Extracted 24 records
+2026-11-25 14:28:18,353 INFO __main__: Pipeline finished
+2026-11-25 14:35:08,747 INFO __main__: ========== Pipeline started ==========
+2026-11-25 14:35:08,938 INFO __main__: Extracted 24 records
+2026-11-25 14:35:08,960 ERROR __main__: Pipeline failed
+2026-11-25 14:35:45,954 INFO __main__: ========== Pipeline started ==========
+2026-11-25 14:35:46,131 INFO __main__: Extracted 24 records
+2026-11-25 14:35:46,244 INFO __main__: Pipeline finished
+2026-11-25 14:36:59,076 INFO __main__: ========== Pipeline started ==========
+2026-11-25 14:36:59,236 INFO __main__: Extracted 24 records
+2026-11-25 14:36:59,266 INFO __main__: Pipeline finished
+2026-11-25 14:37:25,682 INFO __main__: ========== Pipeline started ==========
+2026-11-25 14:37:25,835 INFO __main__: Extracted 24 records
+2026-11-25 14:37:25,863 INFO __main__: Pipeline finished
+2026-11-25 14:41:01,696 INFO __main__: ========== Pipeline started ==========
+2026-11-25 14:41:01,915 INFO __main__: Extracted 24 records
+2026-11-25 14:41:02,033 INFO __main__: Pipeline finished
+2026-11-25 14:42:23,442 INFO __main__: ========== Pipeline started ==========
+2026-11-25 14:42:23,583 INFO __main__: Extracted 24 records
+2026-11-25 14:42:23,624 ERROR __main__: Pipeline failed
+2026-11-25 14:43:55,889 INFO __main__: ========== Pipeline started ==========
+2026-11-25 14:43:56,065 INFO __main__: Extracted 24 records
+2026-11-25 14:43:56,073 INFO __main__: Pipeline finished
+2026-11-25 14:49:19,031 INFO __main__: ========== Pipeline started ==========
+2026-11-25 14:49:19,032 INFO __main__: Pipeline finished
+2026-11-25 14:51:52,054 INFO __main__: ========== Pipeline started ==========
+2026-11-25 14:51:52,054 ERROR __main__: Pipeline failed
+2026-11-25 14:52:17,925 INFO __main__: ========== Pipeline started ==========
+2026-11-25 14:52:17,925 ERROR __main__: Pipeline failed
+2026-11-25 14:54:38,031 INFO __main__: ========== Pipeline started ==========
+2026-11-25 14:54:38,032 ERROR __main__: Pipeline failed
+2026-11-25 14:56:23,016 INFO __main__: ========== Pipeline started ==========
+2026-11-25 14:56:23,181 WARNING __main__: Attempt 1 of 3 failed: HTTP Error 400: Bad Request
+2026-11-25 14:56:23,182 ERROR __main__: Error is not retryable, giving up.
+2026-11-25 14:56:23,185 ERROR __main__: Pipeline failed
+2026-11-25 14:56:58,141 INFO __main__: ========== Pipeline started ==========
+2026-11-25 14:56:58,141 INFO __main__: Pipeline finished
+2026-11-25 14:57:11,081 INFO __main__: ========== Pipeline started ==========
+2026-11-25 14:57:11,112 INFO __main__: Pipeline finished
+2026-11-25 14:58:35,246 INFO __main__: ========== Pipeline started ==========
+2026-11-25 14:58:35,246 INFO __main__: Pipeline finished
+2026-11-25 14:58:54,383 INFO __main__: ========== Pipeline started ==========
+2026-11-25 14:58:54,506 ERROR __main__: Pipeline failed
+2026-11-25 14:59:36,866 INFO __main__: ========== Pipeline started ==========
+2026-11-25 14:59:36,998 ERROR __main__: Pipeline failed
+2026-11-25 15:00:05,070 INFO __main__: ========== Pipeline started ==========
+2026-11-25 15:00:05,589 ERROR __main__: Pipeline failed
+2026-11-25 15:00:58,039 INFO __main__: ========== Pipeline started ==========
+2026-11-25 15:00:58,185 ERROR __main__: Pipeline failed
+2026-11-25 15:01:20,432 INFO __main__: ========== Pipeline started ==========
+2026-11-25 15:01:20,609 ERROR __main__: Pipeline failed
+2026-11-25 15:01:44,542 INFO __main__: ========== Pipeline started ==========
+2026-11-25 15:01:44,998 INFO __main__: Extracted 4 records
+2026-11-25 15:01:45,042 INFO __main__: Pipeline finished
+2026-11-25 15:27:16,178 INFO __main__: ========== Pipeline started ==========
+2026-11-25 15:27:16,353 ERROR __main__: Pipeline failed
+2026-11-25 15:27:40,941 INFO __main__: ========== Pipeline started ==========
+2026-11-25 15:27:41,095 ERROR __main__: Pipeline failed
+2026-11-25 15:28:03,842 INFO __main__: ========== Pipeline started ==========
+2026-11-25 15:28:03,992 INFO __main__: Extracted 4 records
+2026-11-25 15:28:04,055 INFO __main__: Pipeline finished
+2026-11-25 15:29:35,154 INFO __main__: ========== Pipeline started ==========
+2026-11-25 15:29:35,163 INFO __main__: Pipeline finished
+2026-11-25 15:30:39,998 INFO __main__: ========== Pipeline started ==========
+2026-11-25 15:30:40,008 INFO __main__: Pipeline finished
+2026-11-25 15:32:54,319 INFO __main__: ========== Pipeline started ==========
+2026-11-25 15:32:54,330 INFO __main__: Pipeline finished
+2026-11-25 15:33:34,365 INFO __main__: ========== Pipeline started ==========
+2026-11-25 15:33:34,375 INFO __main__: Pipeline finished
+2026-11-25 15:33:57,201 INFO __main__: ========== Pipeline started ==========
+2026-11-25 15:33:57,211 INFO __main__: Pipeline finished
+2026-11-25 15:34:15,227 INFO __main__: ========== Pipeline started ==========
+2026-11-25 15:34:15,237 INFO __main__: Pipeline finished
+2026-11-25 15:34:40,902 INFO __main__: ========== Pipeline started ==========
+2026-11-25 15:34:41,085 INFO __main__: Extracted 3 records
+2026-11-25 15:34:41,122 INFO __main__: Pipeline finished
+2026-11-25 15:35:07,214 INFO __main__: ========== Pipeline started ==========
+2026-11-25 15:35:07,381 ERROR __main__: Pipeline failed
+2026-11-25 15:36:20,329 INFO __main__: ========== Pipeline started ==========
+2026-11-25 15:36:20,330 INFO __main__: Pipeline finished
+2026-11-25 15:37:49,457 INFO __main__: ========== Pipeline started ==========
+2026-11-25 15:37:49,458 INFO __main__: Pipeline finished
+2026-11-25 15:38:05,187 INFO __main__: ========== Pipeline started ==========
+2026-11-25 15:38:05,352 INFO __main__: Extracted 24 records
+2026-11-25 15:38:05,394 INFO __main__: Pipeline finished
+2026-11-25 15:53:12,741 INFO __main__: ========== Pipeline started ==========
+2026-11-25 15:53:13,071 INFO __main__: Extracted 4 records
+2026-11-25 15:53:13,166 INFO __main__: Pipeline finished
+2026-11-25 15:54:27,712 INFO __main__: ========== Pipeline started ==========
+2026-11-25 15:54:27,859 INFO __main__: Extracted 24 records
+2026-11-25 15:54:27,905 INFO __main__: Pipeline finished
+2026-11-25 15:56:12,051 INFO __main__: ========== Pipeline started ==========
+2026-11-25 15:56:12,269 INFO __main__: Extracted 4 records
+2026-11-25 15:56:12,298 ERROR __main__: Could not read/write C:\Users\annem\git_repo\weather_project\data\stage\weather_20261121_20261124.parquet or C:\Users\annem\git_repo\weather_project\data\target\weather.parquet: Das System kann die angegebene Datei nicht finden. (os error 2): C:/Users/annem/git_repo/weather_project/data/stage/weather_20261121_20261124.parquet
+2026-11-25 15:56:12,301 ERROR __main__: Pipeline failed
+2026-11-25 15:57:57,553 INFO __main__: ========== Pipeline started ==========
+2026-11-25 15:57:57,741 INFO __main__: Extracted 4 records
+2026-11-25 15:57:57,784 ERROR __main__: Schema-Error: unable to find column "date"; valid columns: ["datum", "temperature", "longitude", "latitude", "source", "created_at", "updated_at"]
+2026-11-25 15:57:57,785 ERROR __main__: Pipeline failed
+2026-11-25 15:58:34,878 INFO __main__: ========== Pipeline started ==========
+2026-11-25 15:58:35,018 INFO __main__: Extracted 24 records
+2026-11-25 15:58:35,047 INFO __main__: Pipeline finished
+2026-11-25 15:59:51,746 INFO __main__: ========== Pipeline started ==========
+2026-11-25 15:59:51,902 INFO __main__: Extracted 4 records
+2026-11-25 15:59:51,978 ERROR __main__: Schema-Error: cannot compare string with numeric type (f64)
+
+This error occurred in the following expression:
+	[(col("exist_temperature")) == (col("temperature"))]
+while evaluating this larger expression:
+	.when([(col("exist_temperature")) == (col("temperature"))]).then(col("exist_updated_at")).otherwise(col("updated_at"))
+
+2026-11-25 15:59:51,978 ERROR __main__: Pipeline failed
+2026-11-25 16:05:46,784 INFO __main__: ========== Pipeline started ==========
+2026-11-25 16:05:46,974 INFO __main__: Extracted 4 records
+2026-11-25 16:05:47,000 ERROR __main__: Could not merge stage file C:\Users\annem\git_repo\weather_project\data\stage\weather_20261121_20261124.parquet into target file C:\Users\annem\git_repo\weather_project\data\target\weather.parquet. Both files must have the same columns with matching data types: cannot compare string with numeric type (f64)
+
+This error occurred in the following expression:
+	[(col("exist_temperature")) == (col("temperature"))]
+while evaluating this larger expression:
+	.when([(col("exist_temperature")) == (col("temperature"))]).then(col("exist_updated_at")).otherwise(col("updated_at"))
+
+2026-11-25 16:05:47,001 ERROR __main__: Pipeline failed
+2026-11-25 16:06:04,736 INFO __main__: ========== Pipeline started ==========
+2026-11-25 16:06:04,992 INFO __main__: Extracted 24 records
+2026-11-25 16:06:05,073 INFO __main__: Pipeline finished
+2026-11-25 16:07:38,135 INFO __main__: ========== Pipeline started ==========
+2026-11-25 16:07:38,341 INFO __main__: Extracted 4 records
+2026-11-25 16:07:38,438 INFO __main__: Pipeline finished
+2026-11-25 21:00:56,637 INFO __main__: ========== Pipeline started ==========
+2026-11-25 21:00:56,823 INFO __main__: Pipeline finished
