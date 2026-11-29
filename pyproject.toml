@@ -12,6 +12,9 @@ dev = [
     "ruff>=0.17.6",
 ]
 
+[tool.ruff]
+line-length = 120
+
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "B", "G"]
 

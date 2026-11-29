@@ -59,9 +59,7 @@ def get_watermark(file_path):
     """
     try:
         if file_path.exists():
-            max_date = (
-                pl.scan_parquet(file_path).select(pl.col("date").max()).collect().item()
-            )
+            max_date = pl.scan_parquet(file_path).select(pl.col("date").max()).collect().item()
 
             return max_date
         else:
@@ -133,11 +131,7 @@ def get_json(url):
             with urllib.request.urlopen(url, timeout=30) as response:
                 return json.load(response)
         except urllib.error.URLError as error:
-            retryable = (
-                not isinstance(error, urllib.error.HTTPError)
-                or error.code == 429
-                or error.code >= 500
-            )
+            retryable = not isinstance(error, urllib.error.HTTPError) or error.code == 429 or error.code >= 500
             logger.warning("Attempt %s of %s failed: %s", attempt, MAX_ATTEMPTS, error)
             if not retryable:
                 logger.error("Error is not retryable, giving up.")
@@ -267,9 +261,7 @@ def validate_records(data):
     expected_columns = set(STAGE_SCHEMA)
     for record in data:
         if set(record) != expected_columns:
-            raise ValueError(
-                f"Columns do not match STAGE_SCHEMA: {set(record) ^ expected_columns}"
-            )
+            raise ValueError(f"Columns do not match STAGE_SCHEMA: {set(record) ^ expected_columns}")
 
 
 def save_parquet(data, file_path):
@@ -359,14 +351,10 @@ def upsert_target(stage_file, target_file):
             .drop("exist_temperature", "exist_created_at", "exist_updated_at")
         )
 
-        target = (
-            pl.concat([existing, new]).unique(subset="date", keep="last").sort("date")
-        )
+        target = pl.concat([existing, new]).unique(subset="date", keep="last").sort("date")
         target.write_parquet(target_file)
     except OSError as error:
-        logger.error(
-            "Could not read/write %s or %s: %s", stage_file, target_file, error
-        )
+        logger.error("Could not read/write %s or %s: %s", stage_file, target_file, error)
         raise
     except pl.exceptions.PolarsError as error:
         logger.error(

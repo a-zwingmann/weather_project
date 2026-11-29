@@ -1,16 +1,27 @@
 import datetime
+import io
 import re
+import time
+import urllib.request
 
 import polars as pl
 import pytest
+from polars.testing import assert_frame_equal
 
 from weather_pipeline import (
     INITIAL_START_DATE,
+    MAX_ATTEMPTS,
+    STAGE_SCHEMA,
     calculate_load_period,
     extract_temperatures,
+    get_json,
     get_watermark,
+    upsert_target,
     validate_records,
 )
+
+OLD_TIME = datetime.datetime(2026, 11, 29, 8, 0, tzinfo=datetime.UTC)
+NEW_TIME = datetime.datetime(2026, 11, 30, 8, 0, tzinfo=datetime.UTC)
 
 
 def make_record():
@@ -134,9 +145,7 @@ def test_calculate_load_period_raises_if_start_after_end():
     today = datetime.date(2026, 12, 1)
     lookback_days = 3
     watermark = datetime.date(2026, 12, 6)
-    with pytest.raises(
-        ValueError, match="start_date 2026-12-03 is after end_date 2026-11-30"
-    ):
+    with pytest.raises(ValueError, match="start_date 2026-12-03 is after end_date 2026-11-30"):
         calculate_load_period(watermark, today, lookback_days)
 
 
@@ -177,9 +186,7 @@ def test_extract_temperatures_raises_if_top_level_key_is_missing(key):
 def test_extract_temperatures_raises_if_different_lengths():
     response = make_api_response()
     del response["daily"]["time"][0]
-    with pytest.raises(
-        ValueError, match=re.escape("zip() argument 2 is longer than argument 1")
-    ):
+    with pytest.raises(ValueError, match=re.escape("zip() argument 2 is longer than argument 1")):
         extract_temperatures(response)
 
 
@@ -216,3 +223,183 @@ def test_extract_temperatures_returns_one_record_per_day():
     assert result[1]["latitude"] == 48.4007
     assert result[1]["longitude"] == 11.325503
     assert result[1]["source"] == "open-meteo"
+
+
+def make_record_param(date, temperature, created_at, updated_at):
+    return {
+        "date": date,
+        "temperature": temperature,
+        "created_at": created_at,
+        "updated_at": updated_at,
+    }
+
+
+def write_records(records, path):
+    pl.DataFrame(records, schema=STAGE_SCHEMA).write_parquet(path)
+
+
+def test_upsert_target_creates_target_from_stage_if_target_does_not_exist(tmp_path):
+    stage_file_path = tmp_path / "stage.parquet"
+    target_file_path = tmp_path / "target.parquet"
+
+    records = [make_record()]
+    write_records(records, stage_file_path)
+
+    upsert_target(stage_file_path, target_file_path)
+
+    assert_frame_equal(pl.read_parquet(target_file_path), pl.read_parquet(stage_file_path))
+
+
+def test_upsert_target_adds_new_date_and_keeps_unchanged_date(tmp_path):
+    stage_file_path = tmp_path / "stage.parquet"
+    target_file_path = tmp_path / "target.parquet"
+
+    target_records = [
+        make_record_param(datetime.date(2026, 11, 28), 5.0, OLD_TIME, OLD_TIME),
+    ]
+    stage_records = [
+        make_record_param(datetime.date(2026, 11, 28), 5.0, NEW_TIME, NEW_TIME),
+        make_record_param(datetime.date(2026, 11, 29), 3.0, NEW_TIME, NEW_TIME),
+    ]
+    expected_records = [
+        make_record_param(datetime.date(2026, 11, 28), 5.0, OLD_TIME, OLD_TIME),
+        make_record_param(datetime.date(2026, 11, 29), 3.0, NEW_TIME, NEW_TIME),
+    ]
+
+    write_records(target_records, target_file_path)
+    write_records(stage_records, stage_file_path)
+
+    upsert_target(stage_file_path, target_file_path)
+
+    assert_frame_equal(
+        pl.read_parquet(target_file_path),
+        pl.DataFrame(expected_records, schema=STAGE_SCHEMA),
+    )
+
+
+def test_upsert_target_change_updated_at_if_temperature_is_changed(tmp_path):
+    stage_file_path = tmp_path / "stage.parquet"
+    target_file_path = tmp_path / "target.parquet"
+
+    target_records = [
+        make_record_param(datetime.date(2026, 11, 29), 5.0, OLD_TIME, OLD_TIME),
+    ]
+    stage_records = [
+        make_record_param(datetime.date(2026, 11, 29), 3.0, NEW_TIME, NEW_TIME),
+    ]
+    expected_records = [
+        make_record_param(datetime.date(2026, 11, 29), 3.0, OLD_TIME, NEW_TIME),
+    ]
+
+    write_records(target_records, target_file_path)
+    write_records(stage_records, stage_file_path)
+
+    upsert_target(stage_file_path, target_file_path)
+
+    assert_frame_equal(
+        pl.read_parquet(target_file_path),
+        pl.DataFrame(expected_records, schema=STAGE_SCHEMA),
+    )
+
+
+def no_sleep(seconds):
+    pass
+
+
+def test_get_json_does_not_retry_client_error(monkeypatch):
+    calls = []
+
+    def fake_urlopen(url, timeout):
+        calls.append(url)
+        raise urllib.error.HTTPError(url, 400, "Bad Request", None, None)
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(time, "sleep", no_sleep)
+
+    with pytest.raises(urllib.error.HTTPError):
+        get_json("http://test")
+
+    assert len(calls) == 1
+
+
+def test_get_json_returns_data_on_first_attempt(monkeypatch):
+    calls = []
+
+    def fake_urlopen(url, timeout):
+        calls.append(url)
+        return io.BytesIO(b'{"value": 1}')
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+    result = get_json("http://test")
+
+    assert len(calls) == 1
+    assert result == {"value": 1}
+
+
+def test_get_json_retries_server_error_and_returns_data(monkeypatch):
+    calls = []
+
+    def fake_urlopen(url, timeout):
+        calls.append(url)
+        if len(calls) == 1:
+            raise urllib.error.HTTPError(url, 503, "Service Unavailable", None, None)
+        return io.BytesIO(b'{"value": 1}')
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(time, "sleep", no_sleep)
+
+    result = get_json("http://test")
+
+    assert len(calls) == 2
+    assert result == {"value": 1}
+
+
+def test_get_json_raises_after_max_attempts(monkeypatch):
+    calls = []
+
+    def fake_urlopen(url, timeout):
+        calls.append(url)
+        raise urllib.error.HTTPError(url, 503, "Service unvailable", None, None)
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(time, "sleep", no_sleep)
+
+    with pytest.raises(urllib.error.HTTPError):
+        get_json("http://test")
+
+    assert len(calls) == MAX_ATTEMPTS
+
+
+def test_get_json_retries_many_requests_error_and_returns_data(monkeypatch):
+    calls = []
+
+    def fake_urlopen(url, timeout):
+        calls.append(url)
+        if len(calls) == 1:
+            raise urllib.error.HTTPError(url, 429, "Too Many Requests", None, None)
+        return io.BytesIO(b'{"value": 1}')
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(time, "sleep", no_sleep)
+
+    result = get_json("http://test")
+
+    assert len(calls) == 2
+    assert result == {"value": 1}
+
+
+def test_get_json_raises_network_error_after_max_attempts(monkeypatch):
+    calls = []
+
+    def fake_urlopen(url, timeout):
+        calls.append(url)
+        raise urllib.error.URLError("no connection")
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(time, "sleep", no_sleep)
+
+    with pytest.raises(urllib.error.URLError):
+        get_json("http://test")
+
+    assert len(calls) == 3
