@@ -76,8 +76,16 @@ Azure does not read `pyproject.toml` or `uv.lock`. Generate the requirements
 from uv:
 
 ```powershell
-uv export --no-dev --no-hashes --format requirements-txt > requirements.txt
+uv export --no-dev --no-hashes --no-emit-project --output-file requirements.txt
 ```
+
+Use `--output-file` instead of `> requirements.txt`: in Windows PowerShell the
+redirection may write UTF-16, which the build in Azure cannot read.
+Regenerate the file whenever dependencies change.
+
+Files that must not be deployed are listed in `.funcignore` (same syntax as
+`.gitignore`), e.g. `.venv`, `.env*`, `tests`, `data`, `log`,
+`local.settings.json`.
 
 Minimal `host.json`:
 

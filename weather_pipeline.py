@@ -78,6 +78,24 @@ def polars_options(url):
     return {"credential_provider": pl.CredentialProviderAzure()} if get_protocol(url) != "file" else {}
 
 
+def setup_logging():
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        handlers=[
+            logging.StreamHandler(),
+            TimedRotatingFileHandler(
+                LOG_DIR / "weather.log",
+                when="midnight",
+                backupCount=30,
+                encoding="utf-8",
+            ),
+        ],
+    )
+
+
 def prepare_settings():
     """Read the storage locations from environment variables.
 
@@ -488,22 +506,6 @@ def main():
         Exception: Any error of the steps above is logged with its
             traceback and raised again.
     """
-    LOG_DIR.mkdir(parents=True, exist_ok=True)
-
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-        handlers=[
-            logging.StreamHandler(),
-            TimedRotatingFileHandler(
-                LOG_DIR / "weather.log",
-                when="midnight",
-                backupCount=30,
-                encoding="utf-8",
-            ),
-        ],
-    )
-
     logging.getLogger("azure").setLevel(logging.WARNING)
 
     logger.info("========== Pipeline started ==========")
@@ -548,4 +550,5 @@ def main():
 
 
 if __name__ == "__main__":
+    setup_logging()
     main()

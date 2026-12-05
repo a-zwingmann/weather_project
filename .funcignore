@@ -1,0 +1,9 @@
+.venv
+.git
+.vscode
+.env*
+tests
+data
+log
+local.settings.json
+__pycache__
