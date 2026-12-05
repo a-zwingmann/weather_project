@@ -1,7 +1,7 @@
 [project]
 name = "weather-project"
 version = "0.1.0"
-requires-python = ">=3.14"
+requires-python = ">=3.13"
 dependencies = [
     "adlfs>=2026.8.0",
     "azure-functions>=2.4.0",
