@@ -1,0 +1,5 @@
+traces
+| where timestamp > ago(1h)
+| where operation_Name == "weather_pipeline_timer"
+| order by timestamp asc
+| project timestamp, severityLevel, message

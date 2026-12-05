@@ -541,8 +541,6 @@ def main():
 
         upsert_target(file_path_stage, file_path_target)
 
-        print(pl.read_parquet(file_path_target))
-
     except Exception:
         logger.exception("Pipeline failed")
         raise
