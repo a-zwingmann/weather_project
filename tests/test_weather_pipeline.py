@@ -150,7 +150,7 @@ def test_calculate_load_period_raises_if_start_after_end():
 
 
 def make_api_response():
-    """Return a valid response that matches API-Response."""
+    """Return a valid Open-Meteo archive API response with two days."""
     return {
         "latitude": 48.4007,
         "longitude": 11.325503,
@@ -235,6 +235,11 @@ def test_extract_temperatures_returns_one_record_per_day():
 
 
 def make_record_param(date, temperature, created_at, updated_at):
+    """Return a record with the given values for the upsert tests.
+
+    The other keys of STAGE_SCHEMA are left out, so they become null when
+    the record is written with write_records().
+    """
     return {
         "date": date,
         "temperature": temperature,
@@ -244,6 +249,7 @@ def make_record_param(date, temperature, created_at, updated_at):
 
 
 def write_records(records, path):
+    """Write records to a Parquet file using STAGE_SCHEMA."""
     pl.DataFrame(records, schema=STAGE_SCHEMA).write_parquet(path)
 
 
@@ -312,7 +318,7 @@ def test_upsert_target_change_updated_at_if_temperature_is_changed(tmp_path):
 
 
 def no_sleep(seconds):
-    pass
+    """Replace time.sleep() so retry tests do not wait."""
 
 
 def test_get_json_does_not_retry_client_error(monkeypatch):

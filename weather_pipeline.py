@@ -1,3 +1,18 @@
+"""Incremental pipeline for daily maximum temperatures from Open-Meteo.
+
+The pipeline loads the daily maximum temperature for one location
+(LATITUDE, LONGITUDE) from the Open-Meteo archive API and stores it in
+three layers:
+
+- raw: the unchanged API response as JSON (data/raw).
+- stage: the extracted records of one load as Parquet (data/stage).
+- target: all records merged by date into one Parquet file
+  (data/target/weather.parquet).
+
+Each run only loads the days since the last loaded date (watermark),
+plus LOOKBACK_DAYS before it, to pick up corrected values.
+"""
+
 import datetime
 import json
 import logging
@@ -40,6 +55,11 @@ STAGE_SCHEMA = {
 
 class InvalidApiResponseError(Exception):
     """Raised when the API response does not have the expected structure."""
+
+
+# def load_settings():
+#     RAW_URL = os.environ.get("RAW_URL", (SCRIPT_DIR / "data" / "raw").as_posix())
+# .as_posix() macht aus dem lokalen Pfad einen Text mit /. Ab jetzt sind alle Speicherorte Text, keine Path-Objekte mehr, und Dateinamen hängst du mit einem f-String an: f"{RAW_URL}/weather_{period}.json".
 
 
 def get_watermark(file_path):
@@ -187,12 +207,19 @@ def extract_temperatures(data):
 
     Returns:
         A list of dicts, one per day, with the keys "date", "temperature",
-        "longitude", "latitude", "source", "created_at" and "updated_at".
-        Days without a temperature are skipped.
+        "longitude", "latitude", "source", "created_at" and "updated_at"
+        (the keys of STAGE_SCHEMA). "date" is a datetime.date, "created_at"
+        and "updated_at" are both set to the current UTC time. Days without
+        a temperature are skipped and logged as a warning.
 
     Raises:
-        KeyError: If the API response is missing one of the keys "daily",
-        "latitude" or "longitude".
+        InvalidApiResponseError: If the API response does not have the
+            expected structure, for example because one of the keys
+            "daily", "latitude", "longitude", "daily.time" or
+            "daily.temperature_2m_max" is missing, "time" and
+            "temperature_2m_max" have different lengths, or a value has the
+            wrong data format (e.g. an invalid date). The original error is
+            attached as __cause__.
     """
     now = datetime.datetime.now(datetime.UTC)
     source = "open-meteo"
@@ -367,6 +394,26 @@ def upsert_target(stage_file, target_file):
 
 
 def main():
+    """Run the weather pipeline once.
+
+    Steps:
+
+    1. Create the data and log directories and set up logging to the
+       console and to a log file that rotates daily (30 files are kept).
+    2. Read the watermark from the target file and calculate the load
+       period.
+    3. Fetch the weather data for the period and save the raw response as
+       JSON in RAW_DIR.
+    4. Extract the temperatures and save them as Parquet in STAGE_DIR.
+    5. Merge the stage file into the target file in TARGET_DIR.
+
+    Raw and stage files are named weather_<start>_<end> with the dates in
+    the format YYYYMMDD.
+
+    Raises:
+        Exception: Any error of the steps above is logged with its
+            traceback and raised again.
+    """
     RAW_DIR.mkdir(parents=True, exist_ok=True)
     STAGE_DIR.mkdir(parents=True, exist_ok=True)
     LOG_DIR.mkdir(parents=True, exist_ok=True)
