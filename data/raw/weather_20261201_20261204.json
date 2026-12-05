@@ -1,0 +1,27 @@
+{
+  "latitude": 48.4007,
+  "longitude": 11.325503,
+  "generationtime_ms": 0.5040168762207031,
+  "utc_offset_seconds": 0,
+  "timezone": "GMT",
+  "timezone_abbreviation": "GMT",
+  "elevation": 526.0,
+  "daily_units": {
+    "time": "iso8601",
+    "temperature_2m_max": "\u00b0C"
+  },
+  "daily": {
+    "time": [
+      "2026-12-01",
+      "2026-12-02",
+      "2026-12-03",
+      "2026-12-04"
+    ],
+    "temperature_2m_max": [
+      1.8,
+      2.5,
+      0.2,
+      -0.6
+    ]
+  }
+}
