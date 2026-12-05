@@ -1,0 +1,19 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"type": "func",
+			"label": "func: host start",
+			"command": "host start",
+			"problemMatcher": "$func-python-watch",
+			"isBackground": true,
+			"dependsOn": "uv sync"
+		},
+		{
+			"label": "uv sync",
+			"type": "shell",
+			"command": "uv sync",
+			"problemMatcher": []
+		}
+	]
+}
