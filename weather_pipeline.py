@@ -16,6 +16,7 @@ plus LOOKBACK_DAYS before it, to pick up corrected values.
 import datetime
 import json
 import logging
+import os
 import time
 import urllib.error
 import urllib.request
@@ -23,7 +24,9 @@ from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
 from urllib.parse import urlencode
 
+import fsspec
 import polars as pl
+from fsspec.utils import get_protocol
 
 MAX_ATTEMPTS = 3
 RETRY_WAIT_SECONDS = 5
@@ -42,6 +45,12 @@ LONGITUDE = 11.26
 INITIAL_START_DATE = datetime.date(2026, 11, 1)
 LOOKBACK_DAYS = 3
 
+DEFAULT_SETTINGS = {
+    "RAW_URL": (SCRIPT_DIR / "data" / "raw").as_posix(),
+    "STAGE_URL": (SCRIPT_DIR / "data" / "stage").as_posix(),
+    "TARGET_URL": (SCRIPT_DIR / "data" / "target").as_posix(),
+}
+
 STAGE_SCHEMA = {
     "date": pl.Date,
     "temperature": pl.Float64,
@@ -57,9 +66,68 @@ class InvalidApiResponseError(Exception):
     """Raised when the API response does not have the expected structure."""
 
 
-# def load_settings():
-#     RAW_URL = os.environ.get("RAW_URL", (SCRIPT_DIR / "data" / "raw").as_posix())
-# .as_posix() macht aus dem lokalen Pfad einen Text mit /. Ab jetzt sind alle Speicherorte Text, keine Path-Objekte mehr, und Dateinamen hängst du mit einem f-String an: f"{RAW_URL}/weather_{period}.json".
+class InvalidSettingsError(Exception):
+    """Raised when the data paths have an error."""
+
+
+def fsspec_options(url):
+    return {"anon": False} if get_protocol(url) != "file" else {}
+
+
+def polars_options(url):
+    return {"credential_provider": pl.CredentialProviderAzure()} if get_protocol(url) != "file" else {}
+
+
+def prepare_settings():
+    """Read the storage locations from environment variables.
+
+    For each key in DEFAULT_SETTINGS (RAW_URL, STAGE_URL, TARGET_URL) the
+    value of the environment variable with the same name is used. If the
+    variable is not set, the default value from DEFAULT_SETTINGS is used.
+    All locations must use the same storage protocol, e.g. all local paths
+    or all Azure URLs.
+
+    Returns:
+        A dict that maps each setting name to its URL or path as a string.
+
+    Raises:
+        InvalidSettingsError: If a setting is set to an empty string, or if
+            the locations use different protocols.
+    """
+    settings = {}
+    for name, default in DEFAULT_SETTINGS.items():
+        value = os.environ.get(name, default)
+        if not value:
+            raise InvalidSettingsError(f"{name} is empty")
+        settings[name] = value
+
+    protocols = {get_protocol(url) for url in settings.values()}
+    if len(protocols) > 1:
+        raise InvalidSettingsError(f"Mixed local and Azure storage locations: {settings}")
+
+    return settings
+
+
+def prepare_storage(settings):
+    """Make sure that every storage location exists.
+
+    Local directories are created if they do not exist yet. Remote
+    locations (e.g. Azure) are not created, they must already exist.
+
+    Args:
+        settings: A dict that maps setting names to URLs or paths, as
+            returned by prepare_settings().
+
+    Raises:
+        InvalidSettingsError: If a location does not exist after the
+            preparation.
+    """
+    for url in settings.values():
+        fs, path = fsspec.url_to_fs(url, **fsspec_options(url))
+        if get_protocol(url) == "file":
+            fs.makedirs(path, exist_ok=True)
+        if not fs.exists(path):
+            raise InvalidSettingsError(f"url does not exist: {url}")
 
 
 def get_watermark(file_path):
@@ -82,8 +150,11 @@ def get_watermark(file_path):
         pl.exceptions.ColumnNotFoundError: If the file has no "date" column.
     """
     try:
-        if file_path.exists():
-            max_date = pl.scan_parquet(file_path).select(pl.col("date").max()).collect().item()
+        fs, path = fsspec.url_to_fs(file_path, **fsspec_options(file_path))
+        if fs.exists(path):
+            max_date = (
+                pl.scan_parquet(file_path, **polars_options(file_path)).select(pl.col("date").max()).collect().item()
+            )
 
             return max_date
         else:
@@ -264,8 +335,10 @@ def save_json(data, file_path):
         OSError: If the file cannot be written.
     """
     try:
-        with open(file_path, "w", encoding="utf-8") as file:
+        fs, path = fsspec.url_to_fs(file_path, **fsspec_options(file_path))
+        with fs.open(path, "w", encoding="utf-8") as file:
             json.dump(data, file, indent=2)
+
     except OSError as error:
         logger.error("Could not write %s: %s", file_path, error)
         raise
@@ -313,7 +386,7 @@ def save_parquet(data, file_path):
         raise
     try:
         weather_table = pl.DataFrame(data, schema=STAGE_SCHEMA)
-        weather_table.write_parquet(file_path)
+        weather_table.write_parquet(file_path, **polars_options(file_path))
     except OSError as error:
         logger.error("Could not write %s: %s", file_path, error)
         raise
@@ -350,13 +423,14 @@ def upsert_target(stage_file, target_file):
             InvalidOperationError).
     """
     try:
-        new = pl.read_parquet(stage_file)
+        new = pl.read_parquet(stage_file, **polars_options(stage_file))
+        fs, path = fsspec.url_to_fs(target_file, **fsspec_options(target_file))
 
-        if not target_file.exists():
-            new.write_parquet(target_file)
+        if not fs.exists(path):
+            new.write_parquet(target_file, **polars_options(target_file))
             return
 
-        existing = pl.read_parquet(target_file)
+        existing = pl.read_parquet(target_file, **polars_options(target_file))
 
         existing_values = existing.select(
             "date",
@@ -378,7 +452,7 @@ def upsert_target(stage_file, target_file):
         )
 
         target = pl.concat([existing, new]).unique(subset="date", keep="last").sort("date")
-        target.write_parquet(target_file)
+        target.write_parquet(target_file, **polars_options(target_file))
     except OSError as error:
         logger.error("Could not read/write %s or %s: %s", stage_file, target_file, error)
         raise
@@ -414,10 +488,7 @@ def main():
         Exception: Any error of the steps above is logged with its
             traceback and raised again.
     """
-    RAW_DIR.mkdir(parents=True, exist_ok=True)
-    STAGE_DIR.mkdir(parents=True, exist_ok=True)
     LOG_DIR.mkdir(parents=True, exist_ok=True)
-    TARGET_DIR.mkdir(parents=True, exist_ok=True)
 
     logging.basicConfig(
         level=logging.INFO,
@@ -433,10 +504,18 @@ def main():
         ],
     )
 
+    logging.getLogger("azure").setLevel(logging.WARNING)
+
     logger.info("========== Pipeline started ==========")
 
     try:
-        file_path_target = TARGET_DIR / "weather.parquet"
+        settings = prepare_settings()
+
+        prepare_storage(settings)
+
+        logger.info("data paths: %s", settings)
+
+        file_path_target = f"{settings['TARGET_URL']}/weather.parquet"
 
         watermark = get_watermark(file_path_target)
         period = calculate_load_period(watermark, datetime.date.today(), LOOKBACK_DAYS)
@@ -447,13 +526,10 @@ def main():
 
         period = f"{start_date.strftime('%Y%m%d')}_{end_date.strftime('%Y%m%d')}"
 
-        file_path_raw = RAW_DIR / f"weather_{period}.json"
-        file_path_stage = STAGE_DIR / f"weather_{period}.parquet"
+        file_path_raw = f"{settings['RAW_URL']}/weather_{period}.json"
+        file_path_stage = f"{settings['STAGE_URL']}/weather_{period}.parquet"
 
         save_json(raw_data, file_path_raw)
-
-        del raw_data["latitude"]
-        # raw_data["daily"]["time"][0] = "2026-24-11"
 
         weather = extract_temperatures(raw_data)
 
