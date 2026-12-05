@@ -38,6 +38,10 @@ STAGE_SCHEMA = {
 }
 
 
+class InvalidApiResponseError(Exception):
+    """Raised when the API response does not have the expected structure."""
+
+
 def get_watermark(file_path):
     """Return the watermark: the latest date stored in a Parquet file.
 
@@ -188,43 +192,38 @@ def extract_temperatures(data):
 
     Raises:
         KeyError: If the API response is missing one of the keys "daily",
-            "time", "temperature_2m_max", "latitude" or "longitude".
-        ValueError: If "time" and "temperature_2m_max" have different
-            lengths, or if a date is not formatted as "YYYY-MM-DD".
+        "latitude" or "longitude".
     """
-    try:
-        daily = data["daily"]
-        pairs = zip(daily["time"], daily["temperature_2m_max"], strict=True)
-        latitude = data["latitude"]
-        longitude = data["longitude"]
-    except KeyError as error:
-        logger.error("Missing key in API response: %s", error)
-        raise
-
     now = datetime.datetime.now(datetime.UTC)
-    weather = []
+    source = "open-meteo"
 
     try:
-        for date, temperature in pairs:
-            if temperature is None:
-                logger.warning("No temperature for %s, skipped.", date)
-                continue
-            record = {
-                "date": datetime.datetime.strptime(date, "%Y-%m-%d").date(),
-                "temperature": temperature,
-                "longitude": longitude,
-                "latitude": latitude,
-                "source": "open-meteo",
-                "created_at": now,
-                "updated_at": now,
-            }
-            weather.append(record)
+        weather = pl.DataFrame(data["daily"]).select(
+            pl.col("time").str.to_date().alias("date"),
+            pl.col("temperature_2m_max").alias("temperature"),
+            pl.lit(data["longitude"]).alias("longitude"),
+            pl.lit(data["latitude"]).alias("latitude"),
+            pl.lit(source).alias("source"),
+            pl.lit(now).alias("created_at"),
+            pl.lit(now).alias("updated_at"),
+        )
 
-        return weather
+        missing_count = weather["temperature"].null_count()
+        if missing_count:
+            logger.warning("%s days without temperature, skipped.", missing_count)
 
-    except ValueError:
-        logger.exception("Inconsistent data")
-        raise
+        weather = weather.filter(pl.col("temperature").is_not_null())
+
+        return weather.to_dicts()
+
+    except (pl.exceptions.ColumnNotFoundError, KeyError) as error:
+        raise InvalidApiResponseError("Missing key in API response") from error
+    except pl.exceptions.ShapeError as error:
+        raise InvalidApiResponseError("time and temperature_2m_max have different lengths") from error
+    except (pl.exceptions.SchemaError, TypeError) as error:
+        raise InvalidApiResponseError("Wrong data format") from error
+    except pl.exceptions.PolarsError as error:
+        raise InvalidApiResponseError("Could not convert API response") from error
 
 
 def save_json(data, file_path):
@@ -406,7 +405,11 @@ def main():
 
         save_json(raw_data, file_path_raw)
 
+        del raw_data["latitude"]
+        # raw_data["daily"]["time"][0] = "2026-24-11"
+
         weather = extract_temperatures(raw_data)
+
         logger.info("Extracted %s records", len(weather))
 
         save_parquet(weather, file_path_stage)
@@ -416,7 +419,7 @@ def main():
         print(pl.read_parquet(file_path_target))
 
     except Exception:
-        logger.error("Pipeline failed")
+        logger.exception("Pipeline failed")
         raise
     logger.info("Pipeline finished")
 

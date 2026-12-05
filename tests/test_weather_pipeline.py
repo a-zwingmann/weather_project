@@ -1,6 +1,5 @@
 import datetime
 import io
-import re
 import time
 import urllib.request
 
@@ -12,6 +11,7 @@ from weather_pipeline import (
     INITIAL_START_DATE,
     MAX_ATTEMPTS,
     STAGE_SCHEMA,
+    InvalidApiResponseError,
     calculate_load_period,
     extract_temperatures,
     get_json,
@@ -171,7 +171,7 @@ def make_api_response():
 def test_extract_temperatures_raises_if_sub_level_key_is_missing(key):
     response = make_api_response()
     del response["daily"][key]
-    with pytest.raises(KeyError):
+    with pytest.raises(InvalidApiResponseError, match="Missing key"):
         extract_temperatures(response)
 
 
@@ -179,21 +179,30 @@ def test_extract_temperatures_raises_if_sub_level_key_is_missing(key):
 def test_extract_temperatures_raises_if_top_level_key_is_missing(key):
     response = make_api_response()
     del response[key]
-    with pytest.raises(KeyError):
+    with pytest.raises(InvalidApiResponseError, match="Missing key"):
         extract_temperatures(response)
 
 
 def test_extract_temperatures_raises_if_different_lengths():
     response = make_api_response()
     del response["daily"]["time"][0]
-    with pytest.raises(ValueError, match=re.escape("zip() argument 2 is longer than argument 1")):
+    with pytest.raises(InvalidApiResponseError, match="different lengths"):
         extract_temperatures(response)
 
 
-def test_extract_temperatures_raises_if_wrong_date_format():
+@pytest.mark.parametrize(
+    ("time_values", "expected_message"),
+    [
+        ([123456, "2026-11-23"], "Wrong data format"),
+        ([123456, 123457], "Wrong data format"),
+        (["2026-24-11", "2026-11-23"], "Could not convert API response"),
+    ],
+    ids=["mixed_types", "only_numbers", "invalid_date"],
+)
+def test_extract_temperatures_raises_if_time_has_wrong_format(time_values, expected_message):
     response = make_api_response()
-    response["daily"]["time"][0] = "2026-24-11"
-    with pytest.raises(ValueError, match="does not match format"):
+    response["daily"]["time"] = time_values
+    with pytest.raises(InvalidApiResponseError, match=expected_message):
         extract_temperatures(response)
 
 
