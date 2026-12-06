@@ -1,0 +1,3 @@
+requests
+| where operation_Name == "weather_pipeline_timer"
+| where success == false

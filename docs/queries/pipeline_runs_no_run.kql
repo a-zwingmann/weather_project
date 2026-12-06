@@ -1,0 +1,5 @@
+requests
+| where timestamp > ago(25h)
+| where operation_Name == "weather_pipeline_timer" and success == true
+| summarize runs = count()
+| where runs == 0
