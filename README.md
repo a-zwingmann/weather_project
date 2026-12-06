@@ -43,7 +43,7 @@ The pipeline regularly fetches weather data for a set of locations from a public
 | 2. Transform | Convert raw data into clean tables with metadata | Local |
 | 3. Harden | Error handling, retries, logging, incremental loads | Local |
 | 4. Secure | Automated tests and version control | Local |
-| 5. Move to the cloud | Storage and execution in Azure, secrets in Key Vault | Azure |
+| 5. Move to the cloud | Storage and execution in Azure | Azure |
 | 6. Automate | Scheduled runs, automated deployment | Azure |
 | 7. Analytics layer | Layered data model (raw → stage → target) | Azure / Fabric |
 | 8. Document | README and ADRs kept up to date | – |
