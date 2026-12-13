@@ -8,6 +8,8 @@ pool:
 
 variables:
   pythonVersion: "3.13"
+  functionAppName: func-weather-dev-gwc
+  serviceConnection: sc-weather-dev
 
 stages:
   - stage: Test
@@ -30,3 +32,56 @@ stages:
 
           - script: uv run pytest
             displayName: Test
+            
+  - stage: Build
+    dependsOn: Test
+    jobs:
+      - job: package
+        steps:
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: $(pythonVersion)
+            displayName: Use Python $(pythonVersion)
+
+          - script: pip install uv
+            displayName: Install uv
+
+          - script: uv export --no-dev --no-hashes --no-emit-project --output-file requirements.txt
+            displayName: Export requirements
+
+          - script: |
+              mkdir -p $(Build.ArtifactStagingDirectory)/app
+              cp function_app.py weather_pipeline.py host.json requirements.txt $(Build.ArtifactStagingDirectory)/app/
+              pip install --target="$(Build.ArtifactStagingDirectory)/app/.python_packages/lib/site-packages" -r requirements.txt
+            displayName: Prepare package
+
+          - task: ArchiveFiles@2
+            inputs:
+              rootFolderOrFile: $(Build.ArtifactStagingDirectory)/app
+              includeRootFolder: false
+              archiveType: zip
+              archiveFile: $(Build.ArtifactStagingDirectory)/function_app.zip
+            displayName: Create zip
+
+          - publish: $(Build.ArtifactStagingDirectory)/function_app.zip
+            artifact: function_app
+            displayName: Publish artifact
+
+  - stage: Deploy
+    dependsOn: Build
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: deploy_function
+        environment: dev
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: AzureFunctionApp@2
+                  inputs:
+                    connectedServiceNameARM: $(serviceConnection)
+                    appType: functionAppLinux
+                    isFlexConsumption: true
+                    appName: $(functionAppName)
+                    package: $(Pipeline.Workspace)/function_app/function_app.zip
+                  displayName: Deploy to Azure Functions
