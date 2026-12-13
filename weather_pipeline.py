@@ -145,7 +145,7 @@ def prepare_storage(settings):
         if get_protocol(url) == "file":
             fs.makedirs(path, exist_ok=True)
         if not fs.exists(path):
-            raise InvalidSettingsError(f"url does not exist: {url}")
+            raise InvalidSettingsError(f"URL does not exist: {url}")
 
 
 def get_watermark(file_path):
@@ -326,7 +326,7 @@ def extract_temperatures(data):
 
         missing_count = weather["temperature"].null_count()
         if missing_count:
-            logger.warning("%s days without temperature, skipped.", missing_count)
+            logger.warning("%s day(s) without temperature, skipped.", missing_count)
 
         weather = weather.filter(pl.col("temperature").is_not_null())
 
