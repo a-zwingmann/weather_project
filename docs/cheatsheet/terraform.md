@@ -23,6 +23,15 @@ Plan: 1 to import, 0 to add, 0 to change, 0 to destroy.
 - `destroy` or `must be replaced` → stop, don't apply, check the code first
 - `No changes. Your infrastructure matches the configuration.` → code and reality match
 
+| Symbol | Meaning |
+|---|---|
+| `+` | will be created / value will be set |
+| `~` | will be updated in-place |
+| `-` | will be destroyed / value will be removed |
+| `-/+` | must be replaced (destroy, then create) – check `# forces replacement` |
+
+A change during an import is acceptable if you understand it and it's intended (e.g. `sampling_percentage = 0 -> 100`). "Import without changes" is a rule of thumb, not a law.
+
 ### Plan and apply in a pipeline
 
 ```powershell
@@ -141,6 +150,15 @@ The generated code is a **draft** (feature is experimental):
 - Remove everything with `null`, `{}` or default values
 - Remove values the provider rejects (e.g. `change_feed_retention_in_days = 0`)
 - Replace fixed values with references (resource group, location, identity IDs)
+- `null # sensitive` does **not** mean the value is empty – Terraform never writes secrets into generated code. Set it yourself (e.g. `application_insights_connection_string = azurerm_application_insights.weather.connection_string`), otherwise Terraform removes it
+- Resources Terraform should only read, not manage (e.g. the portal's default Log Analytics workspace) → `data` block instead of `resource`:
+  ```terraform
+  data "azurerm_log_analytics_workspace" "default" {
+    name                = "DefaultWorkspace-<sub-id>-DEWC"
+    resource_group_name = "DefaultResourceGroup-DEWC"
+  }
+  # usage: data.azurerm_log_analytics_workspace.default.id
+  ```
 - Keep: required attributes + your own decisions that differ from the default
 - Watch out for settings that can't be changed afterwards (e.g. `is_hns_enabled`) – if missing, the plan shows `must be replaced`
 
@@ -150,6 +168,10 @@ The generated code is a **draft** (feature is experimental):
 |---|---|
 | `for_each` | No config generation – write the resource block yourself. The import block supports `for_each` too: `to = azurerm_storage_container.layer[each.key]` |
 | Managed identities | `az` returns `resourcegroups` (lowercase) – change it to `resourceGroups`, otherwise the ID can't be parsed |
+| App Service plans | Same for `serverfarms` → `serverFarms`. Plan ID: `az appservice plan list --resource-group <rg> --query "[].id" --output tsv` |
+| Role assignment scope casing | Portal stored the scope as `resourcegroups` / `microsoft.insights`. Terraform compares case-sensitively and the scope can't be changed → `must be replaced`. If only the casing differs: accept the replacement (permissions are briefly gone, then propagation takes a few minutes) |
+| Role assignment scope level | Check the **path**, not only the casing – the portal may have assigned a role to a container instead of the whole storage account (e.g. deployment container). Use the matching reference (`azurerm_storage_container.deployment.id`) |
+| Runtime-managed containers | `azure-webjobs-hosts`, `azure-webjobs-secrets` belong to the Functions runtime – don't import them |
 | Role assignments | ID = scope + `/providers/Microsoft.Authorization/roleAssignments/<guid>`. Find with:<br>`az role assignment list --all --query "[?contains(scope, '<rg>')].{role:roleDefinitionName, principal:principalName, scope:scope, id:id}" --output yaml`<br>Same role on different scopes = different assignments. Check the principal before importing. |
 | Resource exists but not in state | `already exists - to be managed via Terraform this resource needs to be imported` → import it (or delete it in a sandbox) |
 | ID with `\|` | Pipe character in PowerShell → put the ID in quotes |
@@ -157,6 +179,37 @@ The generated code is a **draft** (feature is experimental):
 ### Warning sign
 
 Plan wants to **destroy** a resource "because it is not in configuration" → the resource is in the state but its block is missing in the code. Don't apply – restore the resource block.
+
+## Known provider issue: Flex Consumption + managed identity
+
+`azurerm_function_app_flex_consumption` re-injects `AzureWebJobsStorage` (and `DEPLOYMENT_STORAGE_CONNECTION_STRING`) into the app settings on **every update** of the function app – even when the app uses identity-based `AzureWebJobsStorage__*` settings. The plan doesn't show it.
+
+Symptom:
+- Portal Test/Run: `Encountered an error (InternalServerError) from host runtime`
+- Logs: `Server failed to authenticate the request` / `error performing a read operation on the Blob Storage Secret Repository`
+- Cause: host uses the key-based connection string, but shared key access is disabled on the host storage
+
+Check after every apply that changes the function app:
+```powershell
+az functionapp config appsettings list --name func-weather-dev-gwc --resource-group rg-weather-dev-gwc --query "[].name" --output tsv
+```
+
+Fix:
+```powershell
+az functionapp config appsettings delete --name func-weather-dev-gwc --resource-group rg-weather-dev-gwc --setting-names AzureWebJobsStorage DEPLOYMENT_STORAGE_CONNECTION_STRING
+az functionapp restart --name func-weather-dev-gwc --resource-group rg-weather-dev-gwc
+```
+
+Long-term: remove the setting automatically after each apply (to be solved together with the Terraform pipeline). Tracked in GitHub issue hashicorp/terraform-provider-azurerm#29149.
+
+Errors in logs (App Insights → Logs):
+```kusto
+union traces, exceptions
+| where timestamp > ago(1h)
+| where severityLevel >= 3
+| order by timestamp desc
+| project timestamp, itemType, message, outerMessage
+```
 
 ## Pitfalls in a new subscription (VMs)
 
