@@ -1,0 +1,185 @@
+# Terraform Cheat Sheet
+
+## Core commands
+
+| Command | What it does | When |
+|---|---|---|
+| `terraform init` | Downloads providers, connects the backend | First time in a folder, after cloning, after changing the backend, after adding a provider or changing its version |
+| `terraform plan` | Compares code, state and real Azure and shows what *would* happen – changes nothing | Whenever you want to check without intending to change anything |
+| `terraform apply` | Creates its own plan, shows it, asks for `yes`, then makes the changes | To actually change infrastructure |
+| `terraform destroy` | Deletes everything in the state | Cleaning up sandboxes – **never** on the weather project |
+| `terraform init -reconfigure` | Re-initializes with a changed backend configuration | After editing the `backend` block |
+| `terraform init -upgrade` | Updates providers within the version constraint | Deliberate provider update |
+
+- `init` too often does no harm.
+- Direct `apply` is fine interactively – **read the plan before typing `yes`**.
+
+### Reading a plan
+
+```
+Plan: 1 to import, 0 to add, 0 to change, 0 to destroy.
+```
+
+- `destroy` or `must be replaced` → stop, don't apply, check the code first
+- `No changes. Your infrastructure matches the configuration.` → code and reality match
+
+### Plan and apply in a pipeline
+
+```powershell
+terraform plan -out=tfplan     # save the plan
+# → someone reviews it (approval on the environment)
+terraform apply tfplan         # applies exactly this plan, no prompt
+```
+
+`terraform apply -auto-approve` skips the prompt without review – only for sandboxes.
+
+## Basics
+
+- Terraform reads **all `.tf` files in a folder** as one configuration. The file name doesn't matter – the folder is the unit.
+- Variants of the same thing → one folder per variant (or rename to `.tf.off`).
+- Terraform describes the **target state**, not the steps to get there.
+- `depends_on` only when Terraform can't detect a dependency through a reference.
+- References instead of fixed values: `azurerm_resource_group.weather.name` instead of `"rg-weather-dev-gwc"`.
+
+### for_each
+
+```terraform
+resource "azurerm_storage_container" "layer" {
+  for_each           = toset(["raw", "stage", "target"])
+  name               = each.key
+  storage_account_id = azurerm_storage_account.lake.id
+}
+```
+
+- One resource per entry, in state as `azurerm_storage_container.layer["raw"]`
+- `toset(...)` because `for_each` needs a set or map, not a list
+- `"${each.key}"` inserts a value into a string (like a Python f-string)
+
+## Provider and versions
+
+```terraform
+terraform {
+  required_providers {
+    azurerm = {
+      source  = "hashicorp/azurerm"
+      version = "~> 5.0"   # any 5.x, never 6
+    }
+  }
+}
+
+provider "azurerm" {
+  features {}
+}
+```
+
+- `.terraform.lock.hcl` pins the exact provider version + checksums → **commit it** (like `uv.lock`)
+
+## Authentication
+
+| Where | How |
+|---|---|
+| Local | `az login` – your own identity, nothing to store |
+| Pipeline | Service principal or managed identity with **OIDC** (federated credential, no secret), `ARM_USE_OIDC=true` |
+| Old way | Service principal with client secret in `ARM_CLIENT_SECRET` – still common, but the secret can leak and expires |
+
+Environment variables are not an authentication method themselves – they just pass the values to the provider.
+
+## State and remote backend
+
+- The state records which real resource belongs to which block in the code.
+- Never in Git – it can contain sensitive values.
+- Remote backend = state file in a central place (you, colleagues, pipeline) + **locking** (a second run waits).
+
+```terraform
+terraform {
+  backend "azurerm" {
+    resource_group_name  = "rg-terraform-state"
+    storage_account_name = "sttfstatedevgwca1"
+    container_name       = "tfstate"
+    key                  = "weather-dev.tfstate"   # file name in the container, one per project
+    use_azuread_auth     = true                    # Entra ID instead of account key
+  }
+}
+```
+
+State storage account (created once manually – Terraform can't manage its own state location):
+- Versioning **enabled** → restore an earlier state if it breaks
+- Key access disabled (optional) – then `use_azuread_auth = true` is required
+- Your identity needs **Storage Blob Data Contributor** on the storage account
+- Pipeline: same role for the pipeline identity + `use_oidc = true`
+
+Error `KeyBasedAuthenticationNotPermitted` → `use_azuread_auth` missing in the backend block or not picked up → `terraform init -reconfigure`
+
+## Importing existing resources
+
+### Workflow
+
+1. **Get the ID** of the resource (`az … show --query id --output tsv`)
+2. **Import block** in `imports.tf`:
+   ```terraform
+   import {
+     to = azurerm_storage_account.lake
+     id = "/subscriptions/<sub-id>/resourceGroups/<rg>/providers/..."
+   }
+   ```
+3. **Generate a draft:**
+   ```powershell
+   terraform plan "-generate-config-out=generated.tf"
+   ```
+   Quotes are required in PowerShell – otherwise it splits the argument at the dot.
+4. **Clean up the draft** (see below)
+5. `terraform plan` → expected: `n to import, 0 to change, 0 to destroy`
+6. `terraform apply` → resource is taken over into the state, nothing changes in Azure
+7. **Delete the import block**, move the resource block into a proper file, delete `generated.tf`
+8. `terraform plan` → `No changes`
+
+### Cleaning up generated code
+
+The generated code is a **draft** (feature is experimental):
+
+- Remove `id` – read-only, set by Azure (causes `Invalid or unknown key`)
+- Remove everything with `null`, `{}` or default values
+- Remove values the provider rejects (e.g. `change_feed_retention_in_days = 0`)
+- Replace fixed values with references (resource group, location, identity IDs)
+- Keep: required attributes + your own decisions that differ from the default
+- Watch out for settings that can't be changed afterwards (e.g. `is_hns_enabled`) – if missing, the plan shows `must be replaced`
+
+### Special cases
+
+| Case | Note |
+|---|---|
+| `for_each` | No config generation – write the resource block yourself. The import block supports `for_each` too: `to = azurerm_storage_container.layer[each.key]` |
+| Managed identities | `az` returns `resourcegroups` (lowercase) – change it to `resourceGroups`, otherwise the ID can't be parsed |
+| Role assignments | ID = scope + `/providers/Microsoft.Authorization/roleAssignments/<guid>`. Find with:<br>`az role assignment list --all --query "[?contains(scope, '<rg>')].{role:roleDefinitionName, principal:principalName, scope:scope, id:id}" --output yaml`<br>Same role on different scopes = different assignments. Check the principal before importing. |
+| Resource exists but not in state | `already exists - to be managed via Terraform this resource needs to be imported` → import it (or delete it in a sandbox) |
+| ID with `\|` | Pipe character in PowerShell → put the ID in quotes |
+
+### Warning sign
+
+Plan wants to **destroy** a resource "because it is not in configuration" → the resource is in the state but its block is missing in the code. Don't apply – restore the resource block.
+
+## Pitfalls in a new subscription (VMs)
+
+| Error | Cause | Fix |
+|---|---|---|
+| `MissingSubscriptionRegistration` | Resource provider not registered (e.g. `Microsoft.Network`) | `az provider register --namespace Microsoft.Network`, check with `az provider show ... --query registrationState`. In code: `azurerm_resource_provider_registration` |
+| `PlatformImageNotFound` | Image outdated and removed | `az vm image list --output table`, use a current image |
+| `cannot boot Hypervisor Generation '2'` | Image generation and VM size don't match | Gen2 image needs a Gen2-capable size (e.g. B-series v2) |
+| `SkuNotAvailable` | Size not available (in a zone) | `az vm list-skus --location <region> --size <prefix> --output table`, check `Restrictions`, set `zone` |
+| `exceeding approved ... Cores quota` | Quota for the VM family is 0 | Portal → Quotas → Compute → request an increase |
+| `Provider produced inconsistent result after apply` | Azure didn't see the resource right after creating it | Run `apply` again; if `already exists` → import |
+
+Sizes with **p** (`B2ps_v2`) are ARM processors and need an ARM image.
+
+## Git
+
+Commit: all `.tf` files, `.terraform.lock.hcl`, README
+
+Ignore:
+```gitignore
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+tfplan
+```
