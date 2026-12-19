@@ -1,0 +1,94 @@
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - infra/*
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  - group: vg-weather-terraform
+  - name: workingDirectory
+    value: $(System.DefaultWorkingDirectory)/infra
+
+stages:
+  - stage: Plan
+    jobs:
+      - job: Plan
+        steps:
+          - script: terraform version
+            displayName: Show Terraform version
+
+          - task: AzureCLI@2
+            displayName: Terraform init and plan
+            inputs:
+              azureSubscription: sc-weather-dev
+              scriptType: bash
+              scriptLocation: inlineScript
+              addSpnToEnvironment: true
+              workingDirectory: $(workingDirectory)
+              inlineScript: |
+                export ARM_CLIENT_ID=$servicePrincipalId
+                export ARM_TENANT_ID=$tenantId
+                export ARM_OIDC_TOKEN=$idToken
+                export ARM_SUBSCRIPTION_ID=$(az account show --query id --output tsv)
+                export ARM_USE_OIDC=true
+                terraform init -input=false
+                terraform plan -input=false -out=tfplan
+            env:
+              TF_VAR_alert_email: $(TF_VAR_alert_email)
+
+          - publish: $(workingDirectory)/tfplan
+            artifact: tfplan
+            displayName: Publish plan
+
+  - stage: Apply
+    dependsOn: Plan
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: Apply
+        environment: dev-infra
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+
+                - download: current
+                  artifact: tfplan
+
+                - task: AzureCLI@2
+                  displayName: Terraform init and apply
+                  inputs:
+                    azureSubscription: sc-weather-dev
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    addSpnToEnvironment: true
+                    workingDirectory: $(workingDirectory)
+                    inlineScript: |
+                      export ARM_CLIENT_ID=$servicePrincipalId
+                      export ARM_TENANT_ID=$tenantId
+                      export ARM_OIDC_TOKEN=$idToken
+                      export ARM_SUBSCRIPTION_ID=$(az account show --query id --output tsv)
+                      export ARM_USE_OIDC=true
+                      terraform init -input=false
+                      terraform apply -input=false $(Pipeline.Workspace)/tfplan/tfplan
+
+                - task: AzureCLI@2
+                  displayName: Remove AzureWebJobsStorage (provider bug)
+                  inputs:
+                    azureSubscription: sc-weather-dev
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      az functionapp config appsettings delete \
+                        --name func-weather-dev-gwc \
+                        --resource-group rg-weather-dev-gwc \
+                        --setting-names AzureWebJobsStorage DEPLOYMENT_STORAGE_CONNECTION_STRING \
+                        --output none
+                      az functionapp restart \
+                        --name func-weather-dev-gwc \
+                        --resource-group rg-weather-dev-gwc
