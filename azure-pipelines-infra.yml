@@ -19,9 +19,11 @@ stages:
     jobs:
       - job: Plan
         steps:
-          - script: terraform version
-            displayName: Show Terraform version
-
+          - task: TerraformInstaller@1
+            displayName: Install Terraform
+            inputs:
+              terraformVersion: '1.17.3'
+              
           - task: AzureCLI@2
             displayName: Terraform init and plan
             inputs:
@@ -56,6 +58,11 @@ stages:
             deploy:
               steps:
                 - checkout: self
+
+                - task: TerraformInstaller@1
+                  displayName: Install Terraform
+                  inputs:
+                    terraformVersion: '1.17.3'
 
                 - download: current
                   artifact: tfplan
