@@ -224,9 +224,56 @@ union traces, exceptions
 
 Sizes with **p** (`B2ps_v2`) are ARM processors and need an ARM image.
 
+## Variables and secrets
+
+```terraform
+variable "alert_email" {
+  description = "E-mail address for alert notifications"
+  type        = string
+  sensitive   = true          # hidden in plan/apply output
+}
+# usage: var.alert_email
+```
+
+- Local value: `terraform.tfvars` (read automatically, ignored by `*.tfvars` in `.gitignore`)
+- Pipeline: environment variable `TF_VAR_<name>` (e.g. `TF_VAR_alert_email`)
+- The value is still in the **state** – fine as long as the state storage is private
+
+## Heredoc (multi-line text)
+
+```terraform
+query = <<-QUERY
+  requests
+  | where success == false
+QUERY
+```
+
+- Everything between the markers is the value, `-` removes the indentation
+- **Line endings are part of the value** → CRLF (Windows) causes a change on every plan if Azure stored LF
+- Fix: save `.tf` files with LF (VS Code status bar), `.gitattributes`: `*.tf text eol=lf`
+
+## Terraform in an Azure DevOps pipeline
+
+Details: `terraform_pipeline_notes.md`
+
+- Terraform is **not** preinstalled on Microsoft-hosted agents → `TerraformInstaller@1` (extension *Terraform* by Microsoft DevLabs), in **every** stage
+- Login via `AzureCLI@2` with `addSpnToEnvironment: true`, then:
+  ```bash
+  export ARM_CLIENT_ID=$servicePrincipalId
+  export ARM_TENANT_ID=$tenantId
+  export ARM_OIDC_TOKEN=$idToken
+  export ARM_SUBSCRIPTION_ID=$(az account show --query id --output tsv)
+  export ARM_USE_OIDC=true
+  ```
+- Secret pipeline variables must be mapped explicitly via `env:` – they are not passed to scripts automatically
+- `plan -out=tfplan` → artifact → approval → `apply tfplan`
+- Deployment jobs need `checkout: self`
+- Service connection with resource-group scope → `resource_provider_registrations = "none"` in the provider
+- Contributor can't create role assignments
+
 ## Git
 
-Commit: all `.tf` files, `.terraform.lock.hcl`, README
+Commit: all `.tf` files, `.terraform.lock.hcl`, README, `.gitattributes`
 
 Ignore:
 ```gitignore
