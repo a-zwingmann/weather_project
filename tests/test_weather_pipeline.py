@@ -13,6 +13,7 @@ from weather_pipeline import (
     STAGE_SCHEMA,
     InvalidApiResponseError,
     calculate_load_period,
+    delta_table_exists,
     extract_temperatures,
     get_json,
     get_watermark,
@@ -38,6 +39,16 @@ def make_record():
     }
 
 
+def write_records(records, path):
+    """Write records to a Parquet file using STAGE_SCHEMA."""
+    pl.DataFrame(records, schema=STAGE_SCHEMA).write_parquet(path)
+
+
+def write_delta_records(records, table_path):
+    """Write records to a Delta table using STAGE_SCHEMA."""
+    pl.DataFrame(records, schema=STAGE_SCHEMA).write_delta(table_path)
+
+
 def test_validate_records_accepts_valid_record():
     validate_records([make_record()])  # kein Fehler = bestanden
 
@@ -56,13 +67,34 @@ def test_validate_records_rejects_additional_key():
         validate_records([record])
 
 
-def test_get_watermark_returns_none_if_file_does_not_exist(tmp_path):
-    file_path = tmp_path / "weather.parquet"
-    assert get_watermark(file_path) is None
+def test_delta_table_exists_returns_false_if_folder_does_not_exist(tmp_path):
+    table_path = (tmp_path / "weather").as_posix()
+    assert delta_table_exists(table_path) is False
+
+
+def test_delta_table_exists_returns_false_if_delta_log_is_missing(tmp_path):
+    table_path = tmp_path / "weather"
+    table_path.mkdir()
+    assert delta_table_exists(table_path.as_posix()) is False
+
+
+def test_delta_table_exists_returns_true_for_delta_table(tmp_path):
+    table_path = (tmp_path / "weather").as_posix()
+    records = [
+        make_record_param(datetime.date(2026, 11, 28), 5.0, OLD_TIME, OLD_TIME),
+    ]
+    write_delta_records(records, table_path)
+
+    assert delta_table_exists(table_path) is True
+
+
+def test_get_watermark_returns_none_if_table_does_not_exist(tmp_path):
+    table_path = (tmp_path / "weather").as_posix()
+    assert get_watermark(table_path) is None
 
 
 def test_get_watermark_returns_max_date(tmp_path):
-    file_path = tmp_path / "data.parquet"
+    table_path = (tmp_path / "weather").as_posix()
     test_table = pl.DataFrame(
         {
             "date": [
@@ -72,21 +104,21 @@ def test_get_watermark_returns_max_date(tmp_path):
             ],
         }
     )
-    test_table.write_parquet(file_path)
+    test_table.write_delta(table_path)
 
-    assert get_watermark(file_path) == datetime.date(2026, 5, 15)
+    assert get_watermark(table_path) == datetime.date(2026, 5, 15)
 
 
-def test_get_watermark_returns_none_if_file_is_empty(tmp_path):
-    file_path = tmp_path / "data.parquet"
+def test_get_watermark_returns_none_if_table_is_empty(tmp_path):
+    table_path = (tmp_path / "weather").as_posix()
     test_table = pl.DataFrame({"date": []}, schema={"date": pl.Date})
-    test_table.write_parquet(file_path)
+    test_table.write_delta(table_path)
 
-    assert get_watermark(file_path) is None
+    assert get_watermark(table_path) is None
 
 
 def test_get_watermark_raises_if_date_column_is_missing(tmp_path):
-    file_path = tmp_path / "data.parquet"
+    table_path = (tmp_path / "weather").as_posix()
     test_table = pl.DataFrame(
         {
             "day": [
@@ -96,10 +128,10 @@ def test_get_watermark_raises_if_date_column_is_missing(tmp_path):
             ],
         }
     )
-    test_table.write_parquet(file_path)
+    test_table.write_delta(table_path)
 
     with pytest.raises(pl.exceptions.ColumnNotFoundError):
-        get_watermark(file_path)
+        get_watermark(table_path)
 
 
 def test_calculate_load_period_starts_at_initial_date_without_watermark():
@@ -248,26 +280,21 @@ def make_record_param(date, temperature, created_at, updated_at):
     }
 
 
-def write_records(records, path):
-    """Write records to a Parquet file using STAGE_SCHEMA."""
-    pl.DataFrame(records, schema=STAGE_SCHEMA).write_parquet(path)
-
-
 def test_upsert_target_creates_target_from_stage_if_target_does_not_exist(tmp_path):
     stage_file_path = tmp_path / "stage.parquet"
-    target_file_path = tmp_path / "target.parquet"
+    target_table_path = (tmp_path / "weather").as_posix()
 
     records = [make_record()]
     write_records(records, stage_file_path)
 
-    upsert_target(stage_file_path, target_file_path)
+    upsert_target(stage_file_path, target_table_path)
 
-    assert_frame_equal(pl.read_parquet(target_file_path), pl.read_parquet(stage_file_path))
+    assert_frame_equal(pl.read_delta(target_table_path), pl.read_parquet(stage_file_path))
 
 
 def test_upsert_target_adds_new_date_and_keeps_unchanged_date(tmp_path):
     stage_file_path = tmp_path / "stage.parquet"
-    target_file_path = tmp_path / "target.parquet"
+    target_table_path = (tmp_path / "weather").as_posix()
 
     target_records = [
         make_record_param(datetime.date(2026, 11, 28), 5.0, OLD_TIME, OLD_TIME),
@@ -281,20 +308,20 @@ def test_upsert_target_adds_new_date_and_keeps_unchanged_date(tmp_path):
         make_record_param(datetime.date(2026, 11, 29), 3.0, NEW_TIME, NEW_TIME),
     ]
 
-    write_records(target_records, target_file_path)
+    write_delta_records(target_records, target_table_path)
     write_records(stage_records, stage_file_path)
 
-    upsert_target(stage_file_path, target_file_path)
+    upsert_target(stage_file_path, target_table_path)
 
     assert_frame_equal(
-        pl.read_parquet(target_file_path),
+        pl.read_delta(target_table_path).sort("date"),
         pl.DataFrame(expected_records, schema=STAGE_SCHEMA),
     )
 
 
-def test_upsert_target_change_updated_at_if_temperature_is_changed(tmp_path):
+def test_upsert_target_changes_updated_at_if_temperature_is_changed(tmp_path):
     stage_file_path = tmp_path / "stage.parquet"
-    target_file_path = tmp_path / "target.parquet"
+    target_table_path = (tmp_path / "weather").as_posix()
 
     target_records = [
         make_record_param(datetime.date(2026, 11, 29), 5.0, OLD_TIME, OLD_TIME),
@@ -306,13 +333,13 @@ def test_upsert_target_change_updated_at_if_temperature_is_changed(tmp_path):
         make_record_param(datetime.date(2026, 11, 29), 3.0, OLD_TIME, NEW_TIME),
     ]
 
-    write_records(target_records, target_file_path)
+    write_delta_records(target_records, target_table_path)
     write_records(stage_records, stage_file_path)
 
-    upsert_target(stage_file_path, target_file_path)
+    upsert_target(stage_file_path, target_table_path)
 
     assert_frame_equal(
-        pl.read_parquet(target_file_path),
+        pl.read_delta(target_table_path).sort("date"),
         pl.DataFrame(expected_records, schema=STAGE_SCHEMA),
     )
 

@@ -6,6 +6,7 @@ dependencies = [
     "adlfs>=2026.8.0",
     "azure-functions>=2.4.0",
     "azure-identity>=1.27.0",
+    "deltalake>=1.7.0",
     "fsspec>=2026.9.0",
     "polars>=2.1.0",
     "tzdata>=2026.6",

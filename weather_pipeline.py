@@ -6,8 +6,8 @@ three layers:
 
 - raw: the unchanged API response as JSON (data/raw).
 - stage: the extracted records of one load as Parquet (data/stage).
-- target: all records merged by date into one Parquet file
-  (data/target/weather.parquet).
+- target: all records merged by date into one delta table
+  (data/target/weather).
 
 Each run only loads the days since the last loaded date (watermark),
 plus LOOKBACK_DAYS before it, to pick up corrected values.
@@ -26,6 +26,7 @@ from urllib.parse import urlencode
 
 import fsspec
 import polars as pl
+from deltalake.exceptions import DeltaError
 from fsspec.utils import get_protocol
 
 MAX_ATTEMPTS = 3
@@ -148,37 +149,54 @@ def prepare_storage(settings):
             raise InvalidSettingsError(f"URL does not exist: {url}")
 
 
-def get_watermark(file_path):
-    """Return the watermark: the latest date stored in a Parquet file.
+def delta_table_exists(table_path):
+    """Check whether a Delta table exists at the given path.
+
+    A path counts as a Delta table if it contains a "_delta_log" entry.
+    The content of the log is not checked.
+
+    Args:
+        table_path: Local path or URL of the table directory, without a
+            trailing slash.
+
+    Returns:
+        True if "_delta_log" exists under table_path, otherwise False.
+    """
+    fs, path = fsspec.url_to_fs(table_path, **fsspec_options(table_path))
+    return fs.exists(f"{path}/_delta_log")
+
+
+def get_watermark(table_path):
+    """Return the watermark: the latest date stored in a Delta table.
 
     The watermark is used to decide from which date on new data has to be
-    loaded. Only the "date" column is read, so the whole file does not have
+    loaded. Only the "date" column is read, so the whole table does not have
     to be loaded into memory.
 
     Args:
-        file_path: Path of the Parquet file as a pathlib.Path. The file must
-            have a "date" column.
+        table_path: Local path or URL of the table directory as a string,
+            without a trailing slash. The table must have a "date" column.
 
     Returns:
         The maximum value of the "date" column as a datetime.date. None if
-        the file does not exist yet or has no rows, which means that no data
-        has been loaded so far.
+        the table does not exist yet or has no rows, which means that no
+        data has been loaded so far.
 
     Raises:
-        pl.exceptions.ColumnNotFoundError: If the file has no "date" column.
+        pl.exceptions.ColumnNotFoundError: If the table has no "date"
+            column.
     """
     try:
-        fs, path = fsspec.url_to_fs(file_path, **fsspec_options(file_path))
-        if fs.exists(path):
+        if delta_table_exists(table_path):
             max_date = (
-                pl.scan_parquet(file_path, **polars_options(file_path)).select(pl.col("date").max()).collect().item()
+                pl.scan_delta(table_path, **polars_options(table_path)).select(pl.col("date").max()).collect().item()
             )
 
             return max_date
         else:
             return None
     except pl.exceptions.ColumnNotFoundError as error:
-        logger.error("File has no 'date' column: %s", error)
+        logger.error("Table has no 'date' column: %s", error)
         raise
 
 
@@ -413,73 +431,75 @@ def save_parquet(data, file_path):
         raise
 
 
-def upsert_target(stage_file, target_file):
-    """Merge the records of a stage file into the target file.
+def upsert_target(stage_file, table_path):
+    """Merge the records of a stage file into the target Delta table.
 
-    The key is the "date" column. If the target file does not exist yet,
-    the stage file is copied to it unchanged. Otherwise:
+    The key is the "date" column. If the target table does not exist yet,
+    it is created from the records of the stage file. Otherwise:
 
-    - New dates are added.
-    - Existing dates are replaced by the stage record, but keep their
-      original "created_at".
-    - "updated_at" is only changed if the temperature has changed.
-      Otherwise the existing "updated_at" is kept.
-
-    The result is sorted by date and overwrites the target file.
+    - New dates are inserted.
+    - Existing dates with a different temperature get the "temperature" and
+      "updated_at" of the stage record. All other columns, including
+      "created_at", keep their values.
+    - Existing dates with the same temperature are not changed.
 
     Args:
-        stage_file: Path of the Parquet file with the new records.
-        target_file: Path of the Parquet file to update. It is created if
-            it does not exist.
+        stage_file: Local path or URL of the Parquet file with the new
+            records.
+        table_path: Local path or URL of the target table directory, without
+            a trailing slash.
 
     Raises:
-        OSError: If the stage file or the target file cannot be read or
+        OSError: If the stage file or the target table cannot be read or
             written, for example because the stage file does not exist.
-        pl.exceptions.PolarsError: If the files cannot be merged, for
-            example because a column is missing (ColumnNotFoundError) or
-            has a different data type in the two files (SchemaError,
-            InvalidOperationError).
+        pl.exceptions.PolarsError: If Polars cannot process the stage file
+            or its data types.
+        DeltaError: If the target table cannot be created or merged.
     """
     try:
         new = pl.read_parquet(stage_file, **polars_options(stage_file))
-        fs, path = fsspec.url_to_fs(target_file, **fsspec_options(target_file))
 
-        if not fs.exists(path):
-            new.write_parquet(target_file, **polars_options(target_file))
+        if not delta_table_exists(table_path):
+            new.write_delta(table_path, **polars_options(table_path))
             return
 
-        existing = pl.read_parquet(target_file, **polars_options(target_file))
-
-        existing_values = existing.select(
-            "date",
-            pl.col("temperature").alias("exist_temperature"),
-            pl.col("created_at").alias("exist_created_at"),
-            pl.col("updated_at").alias("exist_updated_at"),
-        )
-
-        new = (
-            new.join(existing_values, on="date", how="left")
-            .with_columns(
-                pl.coalesce("exist_created_at", "created_at").alias("created_at"),
-                pl.when(pl.col("exist_temperature") == pl.col("temperature"))
-                .then(pl.col("exist_updated_at"))
-                .otherwise(pl.col("updated_at"))
-                .alias("updated_at"),
+        result = (
+            new.write_delta(
+                table_path,
+                mode="merge",
+                delta_merge_options={
+                    "predicate": "s.date = t.date",
+                    "source_alias": "s",
+                    "target_alias": "t",
+                },
+                **polars_options(table_path),
             )
-            .drop("exist_temperature", "exist_created_at", "exist_updated_at")
+            .when_matched_update(
+                updates={"temperature": "s.temperature", "updated_at": "s.updated_at"},
+                predicate="s.temperature != t.temperature",
+            )
+            .when_not_matched_insert_all()
+            .execute()
         )
 
-        target = pl.concat([existing, new]).unique(subset="date", keep="last").sort("date")
-        target.write_parquet(target_file, **polars_options(target_file))
+        logger.info("Merge result: %s", result)
     except OSError as error:
-        logger.error("Could not read/write %s or %s: %s", stage_file, target_file, error)
+        logger.error("Could not read/write %s or %s: %s", stage_file, table_path, error)
         raise
     except pl.exceptions.PolarsError as error:
         logger.error(
-            "Could not merge stage file %s into target file %s. Both files "
+            "Could not merge stage file %s into target table %s. stage file and target table "
             "must have the same columns with matching data types: %s",
             stage_file,
-            target_file,
+            table_path,
+            error,
+        )
+        raise
+    except DeltaError as error:
+        logger.error(
+            "Could not write stage file %s into target table %s: %s",
+            stage_file,
+            table_path,
             error,
         )
         raise
@@ -492,12 +512,12 @@ def main():
 
     1. Create the data and log directories and set up logging to the
        console and to a log file that rotates daily (30 files are kept).
-    2. Read the watermark from the target file and calculate the load
+    2. Read the watermark from the target table and calculate the load
        period.
     3. Fetch the weather data for the period and save the raw response as
        JSON in RAW_DIR.
     4. Extract the temperatures and save them as Parquet in STAGE_DIR.
-    5. Merge the stage file into the target file in TARGET_DIR.
+    5. Merge the stage file into the target table in TARGET_DIR.
 
     Raw and stage files are named weather_<start>_<end> with the dates in
     the format YYYYMMDD.
@@ -517,9 +537,9 @@ def main():
 
         logger.info("data paths: %s", settings)
 
-        file_path_target = f"{settings['TARGET_URL']}/weather.parquet"
+        table_path_target = f"{settings['TARGET_URL']}/weather"
 
-        watermark = get_watermark(file_path_target)
+        watermark = get_watermark(table_path_target)
         period = calculate_load_period(watermark, datetime.date.today(), LOOKBACK_DAYS)
         end_date = period["end_date"]
         start_date = period["start_date"]
@@ -539,7 +559,7 @@ def main():
 
         save_parquet(weather, file_path_stage)
 
-        upsert_target(file_path_stage, file_path_target)
+        upsert_target(file_path_stage, table_path_target)
 
     except Exception:
         logger.exception("Pipeline failed")
