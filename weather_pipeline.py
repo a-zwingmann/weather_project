@@ -514,6 +514,27 @@ def upsert_target(stage_file, table_path):
 
 
 def maintain_target(table_path):
+    """Compact the target Delta table and delete files it no longer needs.
+
+    Two maintenance steps are run:
+
+    - Optimize: many small data files are merged into fewer larger ones.
+    - Vacuum: data files that the current table version no longer uses are
+      deleted, if they are older than the retention period of the table
+      (Delta default: 7 days). Older table versions that need these files
+      can no longer be read afterwards.
+
+    The records in the table are not changed.
+
+    Args:
+        table_path: Local path or URL of the table directory, without a
+            trailing slash. The table must already exist.
+
+    Raises:
+        OSError: If the table cannot be read or written.
+        DeltaError: If the table does not exist, or if optimize or vacuum
+            fails.
+    """
     try:
         table = DeltaTable(table_path, storage_options=delta_storage_options(table_path))
         result_optimize = table.optimize.compact()

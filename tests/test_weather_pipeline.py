@@ -5,6 +5,8 @@ import urllib.request
 
 import polars as pl
 import pytest
+from deltalake import DeltaTable
+from deltalake.exceptions import DeltaError
 from polars.testing import assert_frame_equal
 
 from weather_pipeline import (
@@ -17,6 +19,7 @@ from weather_pipeline import (
     extract_temperatures,
     get_json,
     get_watermark,
+    maintain_target,
     upsert_target,
     validate_records,
 )
@@ -445,3 +448,32 @@ def test_get_json_raises_network_error_after_max_attempts(monkeypatch):
         get_json("http://test")
 
     assert len(calls) == 3
+
+
+def test_maintain_target_raises_deltaerror_missing_table(tmp_path):
+    target_table_path = (tmp_path / "weather").as_posix()
+    with pytest.raises(DeltaError):
+        maintain_target(target_table_path)
+
+
+def test_maintain_target_returns_compact_files(tmp_path):
+    target_table_path = (tmp_path / "weather").as_posix()
+    record_1 = [
+        make_record_param(datetime.date(2026, 12, 30), 5.0, OLD_TIME, OLD_TIME),
+    ]
+    record_2 = [
+        make_record_param(datetime.date(2026, 12, 31), -1.0, NEW_TIME, NEW_TIME),
+    ]
+    expected_records = [
+        make_record_param(datetime.date(2026, 12, 30), 5.0, OLD_TIME, OLD_TIME),
+        make_record_param(datetime.date(2026, 12, 31), -1.0, NEW_TIME, NEW_TIME),
+    ]
+    pl.DataFrame(record_1, schema=STAGE_SCHEMA).write_delta(target_table_path)
+    pl.DataFrame(record_2, schema=STAGE_SCHEMA).write_delta(target_table_path, mode="append")
+    maintain_target(target_table_path)
+
+    assert len(DeltaTable(target_table_path).file_uris()) == 1
+    assert_frame_equal(
+        pl.read_delta(target_table_path).sort("date"),
+        pl.DataFrame(expected_records, schema=STAGE_SCHEMA),
+    )
