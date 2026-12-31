@@ -26,6 +26,8 @@ from urllib.parse import urlencode
 
 import fsspec
 import polars as pl
+from azure.identity import DefaultAzureCredential
+from deltalake import DeltaTable
 from deltalake.exceptions import DeltaError
 from fsspec.utils import get_protocol
 
@@ -77,6 +79,12 @@ def fsspec_options(url):
 
 def polars_options(url):
     return {"credential_provider": pl.CredentialProviderAzure()} if get_protocol(url) != "file" else {}
+
+
+def delta_storage_options(url):
+    token = DefaultAzureCredential().get_token("https://storage.azure.com/.default").token
+    storage_options = {"bearer_token": token}
+    return storage_options if get_protocol(url) != "file" else {}
 
 
 def setup_logging():
@@ -505,6 +513,25 @@ def upsert_target(stage_file, table_path):
         raise
 
 
+def maintain_target(table_path):
+    try:
+        table = DeltaTable(table_path, storage_options=delta_storage_options(table_path))
+        result_optimize = table.optimize.compact()
+        logger.info("deltatable optimize ist finished: %s", result_optimize)
+        result_vacuum = table.vacuum(dry_run=False)
+        logger.info("deltatable vacuum ist finished: %s", result_vacuum)
+    except OSError as error:
+        logger.error("Could not read/write %s: %s", table_path, error)
+        raise
+    except DeltaError as error:
+        logger.error(
+            "Could not optimize/vacuum target table %s: %s",
+            table_path,
+            error,
+        )
+        raise
+
+
 def main():
     """Run the weather pipeline once.
 
@@ -560,6 +587,8 @@ def main():
         save_parquet(weather, file_path_stage)
 
         upsert_target(file_path_stage, table_path_target)
+
+        maintain_target(table_path_target)
 
     except Exception:
         logger.exception("Pipeline failed")
