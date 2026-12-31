@@ -114,7 +114,17 @@ Lakehouse → **Files** → … → New shortcut → Azure Data Lake Storage Gen
 - Connection: new, **Organizational account** (`anne.admin`)
 - Containers: `raw`, `stage`, `target`
 
-**Files vs. Tables:** under *Tables* Fabric only recognizes **Delta tables**. My data is plain Parquet/JSON → shortcuts under *Files*. Once the data is Delta, a shortcut under *Tables* becomes possible.
+**Files vs. Tables:** under *Tables* Fabric only recognizes **Delta tables**. Plain Parquet/JSON → shortcuts under *Files*.
+
+### Table shortcut to the Delta table (lakehouse with schemas)
+
+The lakehouse has **schemas enabled** (default for new lakehouses) – tables live in a schema such as `dbo`.
+
+- **Right:** `dbo` → … → **New table shortcut** → ADLS Gen2 → existing connection → container `target` → folder **`weather`** → `dbo.weather`
+- **Wrong:** shortcut directly under *Tables* → becomes a **schema shortcut** (schema icon). Fabric then expects several tables as subfolders – a single Delta table shows as **"Unidentified"**
+- Point the shortcut at the table folder (`target/weather`), not at the container
+
+Schema shortcut is useful when a folder contains several Delta tables as subfolders – one shortcut, one schema.
 
 ### First Delta table (notebook)
 
@@ -136,6 +146,7 @@ df.write.mode("overwrite").format("delta").saveAsTable("temperature")
 | *Resource provider Microsoft.Fabric must be registered* | Provider not registered, user has no subscription rights | Register with the subscription owner |
 | *Request exceeded subscription's regional Microsoft Fabric capacity quota* | Quota 0 CU | Quota request, if refused → support request |
 | *Unable to retrieve the quota limit* (during creation) | Provider registration not finished yet | Wait until *Registered*, reload |
+| Shortcut shows **Unidentified**, schema icon | Shortcut created directly under *Tables* in a lakehouse with schemas → schema shortcut | Delete it, create it under `dbo` → *New table shortcut* |
 
 ## Next steps
 
