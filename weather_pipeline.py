@@ -82,9 +82,10 @@ def polars_options(url):
 
 
 def delta_storage_options(url):
+    if get_protocol(url) == "file":
+        return {}
     token = DefaultAzureCredential().get_token("https://storage.azure.com/.default").token
-    storage_options = {"bearer_token": token}
-    return storage_options if get_protocol(url) != "file" else {}
+    return {"bearer_token": token}
 
 
 def setup_logging():
