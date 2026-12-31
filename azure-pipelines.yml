@@ -8,6 +8,7 @@ trigger:
       - "*.md"
       - .github/*
       - infra/*
+      - fabric/*
 
 pool:
   vmImage: ubuntu-latest
